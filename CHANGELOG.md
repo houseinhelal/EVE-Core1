@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.16 — Antivirus, coder, deeper commerce
+- Heuristic antivirus, project scaffolding + code review, niche scoring.
+
 ## v0.15 — Governed self-development
 - Self-audit, ranked improvement proposals, daily self-report.
 

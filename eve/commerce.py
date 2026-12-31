@@ -110,3 +110,30 @@ def execution_plan(idea: ProductIdea) -> list[str]:
         "7. قياس النتائج: نكبر اللي بيكسب ونقفل اللي بيخسر (EVE تنفذ)",
         "8. ضرائب وشحن ومرتجعات (EVE تتابع، وانت تعتمد)",
     ]
+
+
+def niche_score(demand: float, competition: float, margin: float,
+                shipping_ease: float, repeat_buying: float) -> dict:
+    """Score a niche 0..100 before spending; frank about weak spots."""
+    parts = {
+        "الطلب": demand * 3,
+        "قلة المنافسة": (10 - competition) * 2,
+        "الهامش": margin * 2.5,
+        "سهولة الشحن": shipping_ease * 1.5,
+        "تكرار الشراء": repeat_buying * 1,
+    }
+    total = round(sum(parts.values()), 1)
+    weakest = min(parts, key=parts.get)
+    return {
+        "score": total, "of": 100, "parts": parts,
+        "weakest_point": weakest,
+        "verdict": (
+            "نيش قوي يستاهل تجربة صغيرة محسوبة."
+            if total >= 70 else
+            "متوسط، التجربة الصغيرة بس هي اللي تحكم."
+            if total >= 50 else
+            "بصراحة: نيش ضعيف، الكسب السريع هنا وهم غالبًا."
+        ),
+        "note": "مفيش كسب سريع مضمون في التجارة؛ فيه تجارب صغيرة "
+                "محسوبة بتكبر اللي يثبت نفسه.",
+    }

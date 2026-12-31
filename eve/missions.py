@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS habits (
     day TEXT NOT NULL,
     PRIMARY KEY (name, day)
 );
+CREATE TABLE IF NOT EXISTS profile (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS snapshots (
     root TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -191,6 +195,19 @@ class MissionStore:
         index.add(note)
         results = index.search(answer, limit=1, min_score=0.0)
         return round(results[0].score, 4) if results else 0.0
+
+    # --- Owner profile: EVE learning who Housein is -------------------
+    def set_profile(self, key: str, value: str) -> None:
+        self._conn.execute(
+            "INSERT INTO profile (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key.strip(), value.strip()),
+        )
+        self._conn.commit()
+
+    def profile(self) -> dict:
+        rows = self._conn.execute("SELECT key, value FROM profile").fetchall()
+        return {row["key"]: row["value"] for row in rows}
 
     # --- D. Habits ------------------------------------------------------
     def log_habit(self, name: str, day: str | None = None) -> dict:

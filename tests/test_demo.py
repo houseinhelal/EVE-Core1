@@ -13,7 +13,7 @@ class DemoTests(unittest.TestCase):
         lines = []
         results = run_demo(output_fn=lines.append)
         transcript = "\n".join(lines)
-        self.assertIn("Blocked by the Critic", transcript)
+        self.assertIn("الناقد وقف", transcript)
         self.assertIn("Correct!", transcript)
         self.assertTrue(results["guardian_healthy"])
         self.assertGreater(

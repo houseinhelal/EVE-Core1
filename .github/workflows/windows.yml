@@ -14,7 +14,7 @@ jobs:
       - name: Install PyInstaller and pywebview (free)
         run: pip install pyinstaller pywebview
       - name: Build EVE.exe
-        run: pyinstaller --onefile --windowed --name EVE eve_app.py
+        run: pyinstaller --onefile --windowed --name EVE --collect-submodules eve eve_app.py
       - name: Build installer with Inno Setup (free)
         shell: pwsh
         run: |

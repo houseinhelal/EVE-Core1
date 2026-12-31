@@ -235,8 +235,14 @@ class ColonyRuntime:
 
             report = health()
             names = "، ".join(TOOLS.values())
+            from eve import __version__
+
+            detail = ""
+            if report["broken"]:
+                detail = " العطلان: " + "؛ ".join(
+                    f"{b['tool']} ({b['error']})" for b in report["broken"])
             return (f"{report['verdict']} عندي {report['tools']} أداة: "
-                    f"{names}.")
+                    f"{names}.{detail} (نسخة {__version__})")
         if line.startswith("خطة ") or "اعملي خطة" in line:
             from eve.orchestrator import plan
 

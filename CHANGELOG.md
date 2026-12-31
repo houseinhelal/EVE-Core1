@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.23 — The living colony interface
+- Orbiting tool-cells around EVE's core; active cell lights up.
+
 ## v0.22 — Everything treatable now
 - Context, GUI polish, mobile companion, weekly reports.
 

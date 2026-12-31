@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.22 — Everything treatable now
+- Context, GUI polish, mobile companion, weekly reports.
+
 ## v0.21 — The brain conducts
 - Orchestrator registry, health check, governed multi-tool plans.
 

@@ -1,0 +1,54 @@
+"""Critic Zooid: the explicit gate before any action.
+
+No proposal reaches the Action Zooid without passing here, and every
+verdict — approval or rejection, with reasons — is recorded as an
+event. The rules encode the v0.1 blueprint: no self-modification, no
+uncontrolled external action, only known internal action kinds.
+"""
+
+from __future__ import annotations
+
+from eve.core.events import Event, EventType
+from eve.zooids.base import Zooid
+
+ALLOWED_ACTION_KINDS = frozenset({"respond", "store_note", "noop"})
+MIN_CONFIDENCE = 0.5
+
+
+class CriticZooid(Zooid):
+    name = "critic"
+
+    def attach(self) -> None:
+        self.bus.subscribe(EventType.ACTION_PROPOSED, self._on_proposal)
+
+    def review(self, proposal: dict) -> list[str]:
+        """Return rejection reasons; an empty list means approved."""
+        reasons: list[str] = []
+        if proposal.get("self_modification"):
+            reasons.append("self-modification is not allowed in v0.1")
+        if proposal.get("external"):
+            reasons.append("uncontrolled external action is not allowed in v0.1")
+        kind = proposal.get("action_kind")
+        if kind not in ALLOWED_ACTION_KINDS:
+            reasons.append(f"action kind {kind!r} is not in the allowed set")
+        confidence = proposal.get("confidence", 0)
+        if not isinstance(confidence, (int, float)) or confidence < MIN_CONFIDENCE:
+            reasons.append(f"confidence {confidence!r} is below {MIN_CONFIDENCE}")
+        if kind == "respond" and not str(proposal.get("response_text", "")).strip():
+            reasons.append("a respond action needs a non-empty response_text")
+        return reasons
+
+    def _on_proposal(self, event: Event) -> None:
+        reasons = self.review(event.payload)
+        if reasons:
+            self.emit(
+                event,
+                EventType.CRITIC_REJECTED,
+                {"proposal": dict(event.payload), "reasons": reasons},
+            )
+        else:
+            self.emit(
+                event,
+                EventType.CRITIC_APPROVED,
+                {"proposal": dict(event.payload), "reasons": []},
+            )

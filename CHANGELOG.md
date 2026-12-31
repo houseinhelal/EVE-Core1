@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.12 — Money & business
+- Frank budgets, loan cost, break-even, ROI, savings-goal simulation.
+
 ## v0.11 — Field capabilities
 - Defensive cybersecurity, physics, and engineering executed locally
   on plain-Arabic request; PC interface deliberately last.

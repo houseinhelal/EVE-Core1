@@ -3,4 +3,4 @@
 No module is EVE. EVE is the governed interaction of the colony over time.
 """
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"

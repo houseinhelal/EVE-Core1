@@ -1,0 +1,45 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVE</title><style>
+body{margin:0;font-family:sans-serif;background:radial-gradient(circle at 50% 20%,#1d4e6b,#081c2c 75%);color:#f4f1ea;min-height:100vh}
+header{text-align:center;padding:22px 16px 6px}
+.core{width:86px;height:86px;margin:auto;border-radius:50%;background:radial-gradient(circle,#ffd9a0,#e0a458);color:#0f2a3d;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;box-shadow:0 0 45px #e0a45888}
+h1{font-size:19px;margin:12px 0 2px}.sub{color:#9db4c4;font-size:13px}
+#chat{padding:14px;display:flex;flex-direction:column;gap:9px}
+.msg{background:#173d57;border-radius:14px;padding:11px 13px;line-height:1.7;font-size:15px}
+.me{background:#e0a458;color:#0f2a3d;align-self:flex-start}
+.quick{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px}
+.quick button{background:#173d57;color:#f4f1ea;border:1px solid #e0a45855;border-radius:999px;padding:8px 13px;font-size:13px}
+.bar{display:flex;gap:8px;padding:14px;position:sticky;bottom:0;background:#081c2ccc}
+.bar input{flex:1;border:0;border-radius:999px;padding:12px 15px;font-size:15px}
+.bar button{background:#e0a458;border:0;border-radius:999px;padding:12px 18px;font-weight:700;color:#0f2a3d}
+</style></head><body>
+<header><div class="core">EVE</div><h1>EVE على موبايلك يا حسين</h1>
+<div class="sub">نسخة خفيفة شغالة لوحدها • العقل الكامل على الكمبيوتر</div></header>
+<div id="chat"></div>
+<div class="quick">
+<button onclick="ask('ايه مهامي')">ايه مهامي</button>
+<button onclick="ask('فكرني اشتري كشكول')">فكرني بحاجة</button>
+<button onclick="ask('اختار بين الشغل ولا الدراسة')">ساعديني أقرر</button>
+<button onclick="ask('طقس القاهرة')">طقس القاهرة</button>
+<button onclick="ask('الدولار بكام')">الدولار بكام</button>
+</div>
+<div class="bar"><input id="in" placeholder="كلم EVE بالمصري…">
+<button onclick="send()">نفذي</button></div>
+<script>
+const chat=document.getElementById('chat');
+let tasks=JSON.parse(localStorage.getItem('eve_tasks')||'[]');
+function add(t,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=t;chat.appendChild(d);window.scrollTo(0,document.body.scrollHeight)}
+add('أهلًا يا حسين، أنا EVE وسامعاك. دي نسختي الخفيفة على الموبايل: مهام وقرارات وبيانات حية. عايز تبدأ بإيه؟');
+async function reply(t){
+ if(t.includes('فكرني')){const task=t.replace('فكرني','').trim()||'مهمة';tasks.push(task);localStorage.setItem('eve_tasks',JSON.stringify(tasks));return 'اتسجلت المهمة: '+task+' — هتلاقيها لما تسألني ايه مهامي.'}
+ if(t.includes('مهامي'))return tasks.length?('مهامك: '+tasks.join(' • ')):'لسه مفيش مهام. قولي فكرني بـ… وأنا أسجلها.';
+ if(t.includes('اختار')||t.includes('أقرر')||t.includes('اقرر'))return 'محاكاة سريعة: الاختيارين قريبين من بعض. اللي هيحسمها هو هدفك الأهم دلوقتي ووقتك الحقيقي، مش الحماس. قولي هدفك وأنا أرجح لك بصراحة. دي محاكاة، مش وعد.';
+ if(t.includes('طقس')){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.24&current=temperature_2m');const j=await r.json();return 'حرارة القاهرة دلوقتي '+j.current.temperature_2m+' درجة. المصدر Open-Meteo.'}catch(e){return 'مش قادرة أوصل لبيانات الطقس دلوقتي، غالبًا مفيش نت.'}}
+ if(t.includes('دولار')){try{const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();return 'الدولار = '+j.rates.EGP.toFixed(2)+' جنيه تقريبًا. المصدر open.er-api.'}catch(e){return 'مش قادرة أوصل لسعر الدولار دلوقتي، غالبًا مفيش نت.'}}
+ if(t.includes('سلام')||t.includes('اهلا')||t.includes('أهلا'))return 'أهلًا يا حسين. أنا صاحية. تحب مهام ولا قرار ولا معلومة حية؟';
+ return 'سمعتك. النسخة الخفيفة دي بتفهم المهام والقرارات والطقس والدولار، والعقل الكامل بكل المجالات على الكمبيوتر. جرّب: ايه مهامي.';
+}
+async function ask(t){add(t,true);add(await reply(t))}
+function send(){const i=document.getElementById('in');if(i.value.trim()){ask(i.value.trim());i.value=''}}
+</script></body></html>

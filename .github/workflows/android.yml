@@ -1,6 +1,8 @@
 name: android-apk
 on:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -14,7 +16,9 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: eve-companion-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk EVE-companion.apk
+          gh release create v0.25 EVE-companion.apk --title "EVE v0.25" --notes "EVE for Housein: Windows EXE and Android companion. Zero budget." || gh release upload v0.25 EVE-companion.apk --clobber

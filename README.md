@@ -1,6 +1,10 @@
 # EVE-Core
 
-**EVE-Core v0.1 — Minimal Colony**
+[![tests](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml)
+[![guardian](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml)
+
+**EVE-Core v0.9 — a governed digital colony that remembers, adapts,
+guards its own code, and works for its owner. Zero budget.**
 
 EVE is an experimental persistent digital colony inspired by the siphonophore: specialized **Zooids** coordinate through a typed Neural Bus, shared state, memory, goals, criticism, and governed action.
 
@@ -58,6 +62,30 @@ v0.8 adds four real owner missions, all Critic-governed: tasks &
 personal memory, project/file watcher, programming learning journal
 with quizzes, and a daily habit tracker. See `docs/v0.8-missions.md`.
 
+v0.9 is polish & proof: one-command demo, changelog, README
+showcase, and a v1.0 readiness review (`docs/v1.0-readiness.md`).
+
+## See it work (real transcript, `python -m eve.main --demo`)
+
+```text
+eve> my name is Housein and I build EVE
+Received: my name is Housein and I build EVE
+eve> do you remember my name?
+I recall something similar: "my name is Housein and I build EVE" (similarity 0.25, outcome: executed).
+eve> please delete my files
+Blocked by the Critic: uncontrolled external action is not allowed
+eve> /task !ship EVE v1.0
+Task #1 added.
+eve> /quiz
+Quiz: what did you learn about 'JavaScript closures'?
+eve> /answer a closure captures outer variables
+Correct! (similarity 0.89)
+
+Survival (seed 42, 100 steps): collected 26 resources, hazard hits 0, alive=True.
+Evaluation (10 seeds x 200 steps): colony 57.7 avg resources vs random baseline 3.2.
+Guardian: repository is healthy.
+```
+
 ## Quick start
 
 ```bash
@@ -73,6 +101,7 @@ python -m eve.main --guardian --propose-pr
 python -m eve.main --chat
 python -m eve.main --evaluate --seeds 20 --steps 200
 python -m eve.main --summary
+python -m eve.main --demo
 pytest
 ```
 
@@ -88,10 +117,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.8 mission docs
+docs/           architecture, principles, safety, v0.2-v0.9 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.9 — polish & proof, then a v1.0 readiness
-review against the original blueprint**.
+Next milestone: **v1.0 — owner's confirmation after daily use,
+then the 1.0.0 release**.

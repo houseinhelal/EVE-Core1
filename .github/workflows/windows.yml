@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install PyInstaller (free)
-        run: pip install pyinstaller
+        run: pip install pyinstaller pywebview
       - name: Build EVE.exe
         run: pyinstaller --onefile --windowed --name EVE eve_app.py
       - name: Publish EXE to release

@@ -74,6 +74,9 @@ class ColonyRuntime:
         """Plain Egyptian Arabic -> mission, no commands needed."""
         from eve.understand import parse_decision_options, parse_intent
 
+        field_reply = self._fields(line)
+        if field_reply is not None:
+            return field_reply
         intent = parse_intent(line)
         if intent is None:
             return None
@@ -119,6 +122,48 @@ class ColonyRuntime:
             if hits:
                 return "فاكر: " + "؛ ".join(h["text"] for h in hits)
             return "بصراحة: مش فاكر حاجة قريبة من دي لسه."
+        return None
+
+    def _fields(self, line: str) -> str | None:
+        """Cybersecurity/physics/engineering requests in plain Arabic."""
+        import re
+
+        from eve import fields
+
+        url = re.search(r"(https?://\S+|www\.\S+)", line)
+        if url and any(w in line for w in ("رابط", "لينك", "مشبوه", "آمن", "امن")):
+            report = fields.analyze_url(url.group(1))
+            reasons = "؛ ".join(report["reasons"]) or "لا علامات خطر واضحة"
+            return f"{report['verdict']}\nالأسباب: {reasons}"
+        if "كلمة السر" in line or "الباسورد" in line:
+            match = re.search(r"[:：]\s*(\S+)", line)
+            if not match:
+                return ("قولي كلمة السر بعد نقطتين عشان أقيس قوتها، "
+                        "ومش هحفظها ولا هكررها.")
+            report = fields.password_strength(match.group(1))
+            return (f"قوتها: {report['level']} "
+                    f"({report['entropy_bits']} بت، طول {report['length']}). "
+                    f"{report['advice']}")
+        if "احميني" in line or "حماية" in line and "قائمة" in line:
+            items = "\n".join(f"- {i}" for i in fields.protection_audit())
+            return f"قائمة الحماية الأساسية:\n{items}"
+        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+        if "طاقة حركة" in line and len(numbers) >= 2:
+            r = fields.physics("kinetic_energy", mass=numbers[0],
+                               velocity=numbers[1])
+            return f"{r['formula']} = {r['result']} {r['unit']}"
+        if "القوة" in line and len(numbers) >= 2 and "احسب" in line:
+            r = fields.physics("force", mass=numbers[0],
+                               acceleration=numbers[1])
+            return f"{r['formula']} = {r['result']} {r['unit']}"
+        if "تيار" in line and len(numbers) >= 2:
+            r = fields.physics("ohm_current", voltage=numbers[0],
+                               resistance=numbers[1])
+            return f"{r['formula']} = {r['result']} {r['unit']}"
+        if "عزم" in line and len(numbers) >= 2:
+            r = fields.engineering("torque", force=numbers[0],
+                                   radius=numbers[1])
+            return f"{r['formula']} = {r['result']} {r['unit']}"
         return None
 
     def _decide(self, names: list[str]) -> str:

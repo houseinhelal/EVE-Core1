@@ -3,6 +3,10 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.11 — Field capabilities
+- Defensive cybersecurity, physics, and engineering executed locally
+  on plain-Arabic request; PC interface deliberately last.
+
 ## v0.10 — Understanding & the non-typical brain
 - Plain Egyptian Arabic intents, owner profile memory, frank Monte
   Carlo decision simulation with named blind spots, no fake guarantees.

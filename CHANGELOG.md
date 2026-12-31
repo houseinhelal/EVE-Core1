@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.25 — Downloadable
+- PC launcher + Arabic quick-start; Android companion + APK workflow.
+
 ## v0.24 — Voice conversations and calls
 - Call-like voice sessions; prepared phone calls behind setup/approval.
 

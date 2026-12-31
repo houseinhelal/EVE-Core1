@@ -64,6 +64,9 @@ class EveDaemon:
         if self.last_report_day != today:
             self.last_report_day = today
             notes.append(self.runtime.handle("/summary"))
+            from eve.evolve import daily_self_report
+
+            notes.append(daily_self_report(live=False))
         return notes
 
     def run(self, interval_seconds: int = 3600,

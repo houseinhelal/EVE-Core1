@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.15 — Governed self-development
+- Self-audit, ranked improvement proposals, daily self-report.
+
 ## v0.14 — Closing the six gaps
 - PC GUI, teachable understanding, deeper fields, live data,
   approval-gated actions, always-on daemon with voice.

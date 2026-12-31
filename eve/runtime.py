@@ -144,6 +144,10 @@ class ColonyRuntime:
             return (f"قوتها: {report['level']} "
                     f"({report['entropy_bits']} بت، طول {report['length']}). "
                     f"{report['advice']}")
+        if any(w in line for w in ("افحصي نفسك", "طوري نفسك", "تطوير ذاتي")):
+            from eve.evolve import daily_self_report
+
+            return daily_self_report(live=False)
         if "قرض" in line:
             from eve import finance
 

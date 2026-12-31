@@ -12,7 +12,8 @@ from eve.core.events import Event, EventType
 from eve.zooids.base import Zooid
 
 ALLOWED_ACTION_KINDS = frozenset(
-    {"respond", "store_note", "noop", "move", "rest", "report", "propose_pr"}
+    {"respond", "store_note", "noop", "move", "rest", "report",
+     "propose_pr", "mission"}
 )
 MIN_CONFIDENCE = 0.5
 
@@ -47,6 +48,15 @@ class CriticZooid(Zooid):
             energy = proposal.get("energy")
             if isinstance(energy, (int, float)) and cost > energy:
                 reasons.append("predicted energy cost exceeds current energy")
+        if kind == "mission":
+            if proposal.get("mission") not in {
+                "tasks", "watcher", "journal", "habits"
+            }:
+                reasons.append(
+                    f"unknown mission {proposal.get('mission')!r}"
+                )
+            if not str(proposal.get("response_text", "")).strip():
+                reasons.append("a mission action needs a description")
         if kind == "propose_pr":
             paths = proposal.get("changed_paths") or []
             if not paths:

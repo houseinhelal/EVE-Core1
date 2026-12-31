@@ -54,6 +54,10 @@ its proposals, broken-link reporting, a scheduled weekly guardian
 run, and a colony day summary (`--summary`). See
 `docs/v0.7-guardian-grows-up.md`.
 
+v0.8 adds four real owner missions, all Critic-governed: tasks &
+personal memory, project/file watcher, programming learning journal
+with quizzes, and a daily habit tracker. See `docs/v0.8-missions.md`.
+
 ## Quick start
 
 ```bash
@@ -84,10 +88,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.7 mission docs
+docs/           architecture, principles, safety, v0.2-v0.8 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.8 — a real task mission chosen by the owner,
-still governed and zero budget**.
+Next milestone: **v0.9 — polish & proof, then a v1.0 readiness
+review against the original blueprint**.

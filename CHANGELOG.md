@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.17 — The builder
+- Multi-language project builder: plan, generate, verify, deliver.
+
 ## v0.16 — Antivirus, coder, deeper commerce
 - Heuristic antivirus, project scaffolding + code review, niche scoring.
 

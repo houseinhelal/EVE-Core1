@@ -17,7 +17,7 @@ from pathlib import Path
 
 def scaffold_project(name: str, kind: str = "python-cli") -> dict:
     """Generate a runnable project skeleton as files to write."""
-    safe = re.sub(r"[^A-Za-z0-9_-]", "_", name)
+    safe = re.sub(r"[^\w-]", "_", name, flags=re.UNICODE).strip("_") or "project"
     if kind == "python-cli":
         files = {
             f"{safe}/main.py": (

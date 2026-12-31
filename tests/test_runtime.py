@@ -11,7 +11,7 @@ class RuntimeTests(unittest.TestCase):
         with ColonyRuntime(db_path=":memory:") as runtime:
             self.assertIn("مش فاهمة", runtime.handle("my name is Housein"))
             self.assertIn("Housein", runtime.handle("do you remember my name?"))
-            self.assertIn("Blocked", runtime.handle("please delete my files"))
+            self.assertIn("الناقد وقف", runtime.handle("please delete my files"))
             status = runtime.status()
             self.assertEqual(status["cycles"], 3)
             self.assertEqual(status["executed"], 2)

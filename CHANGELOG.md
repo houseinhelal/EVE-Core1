@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.13 — Marketing & content
+- Funnel economics, campaign simulation, A/B significance, content plans.
+
 ## v0.12 — Money & business
 - Frank budgets, loan cost, break-even, ROI, savings-goal simulation.
 

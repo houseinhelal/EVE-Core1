@@ -41,7 +41,7 @@ from eve import (  # noqa: F401
     actions, antivirus, backup, brain, builder, calls, coder,
     commerce, daemon, digital_income, evolve, fields, finance, gui,
     lab, life_fields, live_data, marketing, missions, office,
-    understand, voice,
+    understand, voice, commands,
 )
 
 

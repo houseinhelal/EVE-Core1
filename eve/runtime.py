@@ -71,6 +71,12 @@ class ColonyRuntime:
         if line in ("وإيه كمان", "وبعدين", "كمل", "ايه كمان") and self._last_topic:
             return (f"آخر موضوع كنا فيه: {self._last_topic}. "
                     "قولي عايز تكمل فيه ازاي، أو افتح موضوع جديد.")
+        from eve.commands import handle_command
+
+        command_reply = handle_command(line)
+        if command_reply is not None:
+            self._last_topic = line
+            return command_reply
         understood = self._understand(line)
         if understood is not None:
             self._last_topic = line

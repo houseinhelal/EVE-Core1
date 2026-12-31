@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.20 — Digital income operator
+- Channels, affiliate, services, governed delegation, compliance.
+
 ## v0.19 — Responsive, no crashes
 - Stress-audit fixes: lookalike phishing, Arabic fallbacks, speech routes.
 

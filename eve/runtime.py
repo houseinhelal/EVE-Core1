@@ -211,6 +211,24 @@ class ColonyRuntime:
             return (f"{result['delivery']} "
                     f"الملفات: {', '.join(result['files'])}. "
                     "الكتابة على جهازك بموافقتك.")
+        if any(w in line for w in ("قناة", "محتوى", "تسويق بالعمولة",
+                                   "دخل ديجيتال", "خدمات عن بعد")):
+            from eve.digital_income import (channel_plan, content_calendar,
+                                            simulate_channel)
+
+            niche = "التقنية"
+            for word in ("عن", "في"):
+                if word in line:
+                    niche = line.split(word)[-1].strip() or niche
+                    break
+            plan = channel_plan(niche)
+            sim = simulate_channel()
+            week = content_calendar(niche, 3)
+            topics = "؛ ".join(item["topic"] for item in week)
+            return (f"خطة قناة {niche}: {plan['cadence']}. "
+                    f"أول محتوى: {topics}. {sim['verdict']} "
+                    f"الدخل الوسيط المتوقع في {sim['months']} شهور: "
+                    f"{sim['median_income']} (محاكاة، مش وعد).")
         if "بحث عن" in line or "هيكل بحث" in line:
             from eve.office import research_outline
 

@@ -12,7 +12,7 @@ from eve.core.events import Event, EventType
 from eve.zooids.base import Zooid
 
 ALLOWED_ACTION_KINDS = frozenset(
-    {"respond", "store_note", "noop", "move", "rest"}
+    {"respond", "store_note", "noop", "move", "rest", "report"}
 )
 MIN_CONFIDENCE = 0.5
 

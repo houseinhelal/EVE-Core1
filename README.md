@@ -28,6 +28,12 @@ grid world — with a measurable adaptive internal state (energy,
 curiosity, uncertainty) driving explore/exploit decisions. See
 `docs/v0.2-simulation.md`.
 
+v0.3 transfers the colony to a practical mission: a code guardian
+that checks this repository (syntax, tests, docs, TODOs, and a
+zero-budget import guard) and proposes reports through the Critic
+gate, never modifying code itself. The whole project is built and
+run at zero budget. See `docs/v0.3-guardian.md`.
+
 ## Quick start
 
 ```bash
@@ -39,6 +45,7 @@ python -m eve.main
 python -m eve.main "hello colony"
 python -m eve.main --replay
 python -m eve.main --simulate --seed 42 --steps 100
+python -m eve.main --guardian
 pytest
 ```
 
@@ -53,10 +60,11 @@ eve/core/       colony, event model, neural bus, shared state, SQLite memory,
 eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
-docs/           architecture, principles, safety, v0.2 simulation
+eve/guardian/   code guardian mission: checks + governed reports
+docs/           architecture, principles, safety, v0.2 simulation, v0.3 guardian
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.3 — transfer the adaptive colony to a practical
-mission (code guardian for this repository)**.
+Next milestone: **v0.4 — guardian proposals as pull requests, still
+Critic-gated and human-approved, still zero budget**.

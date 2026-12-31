@@ -6,6 +6,7 @@ Examples:
     python -m eve.main --db data/eve.db "hello again"
     python -m eve.main --replay
     python -m eve.main --simulate --seed 42 --steps 100
+    python -m eve.main --guardian
 """
 
 from __future__ import annotations
@@ -43,7 +44,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--seed", type=int, default=42, help="simulation seed")
     parser.add_argument("--steps", type=int, default=100, help="simulation steps")
+    parser.add_argument(
+        "--guardian",
+        action="store_true",
+        help="run the v0.3 code guardian over this repository",
+    )
+    parser.add_argument("--path", default=".", help="repository path for --guardian")
     args = parser.parse_args(argv)
+
+    if args.guardian:
+        from eve.guardian import Guardian
+
+        with Guardian(root=args.path, db_path=args.db) as guardian:
+            report = guardian.run()
+            print(report.summary)
+            print(f"healthy: {report.healthy}")
+            print(f"prior guardian runs remembered: {report.prior_runs}")
+            if report.repeat_finding_paths:
+                print(f"repeat finding paths: {report.repeat_finding_paths}")
+        return 0 if report.healthy else 1
 
     if args.simulate:
         from eve.simulation import Simulation

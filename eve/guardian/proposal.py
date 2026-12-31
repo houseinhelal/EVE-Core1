@@ -1,8 +1,9 @@
-"""Guardian proposals as pull requests (v0.4).
+"""Guardian proposals as pull requests (v0.4, extended in v0.7).
 
 The guardian may only propose changes it can make safely and
-mechanically — currently: creating a missing required document from
-a stub. Everything else stays a report for a human. A proposal is a
+mechanically: creating a missing required document from a stub, and
+doc hygiene fixes (H1 title, trailing whitespace, final newline) in
+README.md / docs/. Everything else stays a report for a human. A proposal is a
 branch name, a PR title/body, and file changes; publishing it (via
 GitHub) is a separate, human-approved step, and merging is always
 the human's decision. Zero budget: no tokens or services in the repo.
@@ -58,9 +59,29 @@ class Proposal:
         }
 
 
-def build_proposal(findings: list[Finding]) -> Proposal | None:
+_HYGIENE_MARKERS = ("no H1 title", "trailing whitespace", "no final newline")
+
+
+def _is_doc_path(path: str) -> bool:
+    return path in ALLOWED_FILES or path.startswith(ALLOWED_PREFIXES)
+
+
+def fix_doc_hygiene(path: str, text: str) -> str:
+    """Mechanical, content-preserving doc fixes."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    fixed = "\n".join(lines).strip("\n")
+    if not fixed.lstrip().startswith("# "):
+        title = Path(path).stem.replace("-", " ").replace("_", " ").title()
+        fixed = f"# {title}\n\n{fixed}"
+    return fixed + "\n"
+
+
+def build_proposal(
+    findings: list[Finding], root: str | Path | None = None
+) -> Proposal | None:
     """Turn findings into a safe PR proposal, or None if there is
-    nothing the guardian may fix mechanically."""
+    nothing the guardian may fix mechanically. ``root`` enables the
+    v0.7 doc-hygiene fixes, which need the current file contents."""
     changes: dict[str, str] = {}
     addressed: list[Finding] = []
     for finding in findings:
@@ -69,6 +90,21 @@ def build_proposal(findings: list[Finding]) -> Proposal | None:
                 finding.path, f"# {Path(finding.path).stem}\n\nTODO.\n"
             )
             addressed.append(finding)
+        elif (
+            root is not None
+            and _is_doc_path(finding.path)
+            and any(marker in finding.message for marker in _HYGIENE_MARKERS)
+        ):
+            source = Path(root) / finding.path
+            if not source.exists():
+                continue
+            current = changes.get(
+                finding.path, source.read_text(encoding="utf-8")
+            )
+            fixed = fix_doc_hygiene(finding.path, current)
+            if fixed != source.read_text(encoding="utf-8"):
+                changes[finding.path] = fixed
+                addressed.append(finding)
     if not changes:
         return None
 
@@ -103,7 +139,7 @@ def build_proposal(findings: list[Finding]) -> Proposal | None:
     ]
     return Proposal(
         branch="eve/guardian-proposal",
-        title="Guardian proposal: restore missing documentation",
+        title="Guardian proposal: safe documentation fixes",
         body="\n".join(lines) + "\n",
         changes=changes,
         findings=addressed,

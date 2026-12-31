@@ -51,6 +51,8 @@ class ColonyRuntime:
         self.stats = SessionStats()
         self._pending_quiz: dict | None = None
         self._last_topic: str = ""
+        self._call = None
+        self._in_call_turn = False
 
     def handle(self, text: str) -> str:
         """Process one line; never crash on the owner."""
@@ -194,6 +196,29 @@ class ColonyRuntime:
         if "احميني" in line or "حماية" in line and "قائمة" in line:
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"
+        if any(w in line for w in ("ابدئي مكالمة", "كلميني صوت",
+                                   "محادثة صوتية")):
+            from eve.calls import VoiceConversation
+
+            self._call = VoiceConversation(self)
+            return self._call.start()
+        if (self._call is not None and self._call.active
+                and not self._in_call_turn):
+            self._in_call_turn = True
+            try:
+                result = self._call.say(line)
+            finally:
+                self._in_call_turn = False
+            if not self._call.active:
+                self._call = None
+            return result.get("reply", "")
+        if "اتصلي ب" in line or "كلمي " in line and "تليفون" in line:
+            from eve.calls import prepare_phone_call
+
+            plan = prepare_phone_call("جهة الاتصال", line)
+            needs = "؛ ".join(plan["needs"])
+            return (f"جهزت سيناريو المكالمة. {plan['note']} "
+                    f"المطلوب: {needs}.")
         if "تقرير أسبوعي" in line or "تقرير الأسبوع" in line:
             from eve.reports import weekly_report
 

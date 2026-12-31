@@ -1,6 +1,6 @@
-"""EVE-Core v0.1 — Minimal Colony.
+"""EVE-Core — a governed digital colony.
 
 No module is EVE. EVE is the governed interaction of the colony over time.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

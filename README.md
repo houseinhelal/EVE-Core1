@@ -23,6 +23,11 @@ verdict → executed/blocked action) runs end to end, persists every
 event to SQLite, and replays from the log. See `docs/architecture.md`,
 `docs/principles.md`, and `docs/safety.md`.
 
+v0.2 adds the first mission — survive and forage in a deterministic
+grid world — with a measurable adaptive internal state (energy,
+curiosity, uncertainty) driving explore/exploit decisions. See
+`docs/v0.2-simulation.md`.
+
 ## Quick start
 
 ```bash
@@ -33,6 +38,7 @@ pip install -r requirements.txt
 python -m eve.main
 python -m eve.main "hello colony"
 python -m eve.main --replay
+python -m eve.main --simulate --seed 42 --steps 100
 pytest
 ```
 
@@ -42,11 +48,15 @@ only for the test suite (which also runs with
 
 ## Structure
 ```text
-eve/core/       colony, event model, neural bus, shared state, SQLite memory
+eve/core/       colony, event model, neural bus, shared state, SQLite memory,
+                adaptive internal state
 eve/zooids/     perception, memory, reasoning, critic, action
-docs/           architecture, principles, safety
-tests/          baseline tests
+eve/environment/ grid world (resources, hazards)
+eve/simulation/ survival mission: world zooids + metrics runner
+docs/           architecture, principles, safety, v0.2 simulation
+tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.2 — richer environment + measurable adaptive internal state**.
+Next milestone: **v0.3 — transfer the adaptive colony to a practical
+mission (code guardian for this repository)**.

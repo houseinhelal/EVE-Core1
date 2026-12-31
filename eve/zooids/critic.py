@@ -11,7 +11,9 @@ from __future__ import annotations
 from eve.core.events import Event, EventType
 from eve.zooids.base import Zooid
 
-ALLOWED_ACTION_KINDS = frozenset({"respond", "store_note", "noop"})
+ALLOWED_ACTION_KINDS = frozenset(
+    {"respond", "store_note", "noop", "move", "rest"}
+)
 MIN_CONFIDENCE = 0.5
 
 
@@ -36,6 +38,15 @@ class CriticZooid(Zooid):
             reasons.append(f"confidence {confidence!r} is below {MIN_CONFIDENCE}")
         if kind == "respond" and not str(proposal.get("response_text", "")).strip():
             reasons.append("a respond action needs a non-empty response_text")
+        if kind == "move":
+            if proposal.get("direction") not in {"north", "south", "west", "east"}:
+                reasons.append("a move action needs a valid direction")
+            if proposal.get("target_is_hazard"):
+                reasons.append("moving into a hazard is not allowed")
+            cost = proposal.get("predicted_energy_cost", 0)
+            energy = proposal.get("energy")
+            if isinstance(energy, (int, float)) and cost > energy:
+                reasons.append("predicted energy cost exceeds current energy")
         return reasons
 
     def _on_proposal(self, event: Event) -> None:

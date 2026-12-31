@@ -1,10 +1,11 @@
-"""Run one EVE-Core v0.1 colony cycle from the command line.
+"""Run EVE-Core from the command line.
 
 Examples:
     python -m eve.main
     python -m eve.main "hello colony"
     python -m eve.main --db data/eve.db "hello again"
     python -m eve.main --replay
+    python -m eve.main --simulate --seed 42 --steps 100
 """
 
 from __future__ import annotations
@@ -35,7 +36,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the full persisted event log instead of running a cycle",
     )
+    parser.add_argument(
+        "--simulate",
+        action="store_true",
+        help="run the v0.2 grid-world survival mission",
+    )
+    parser.add_argument("--seed", type=int, default=42, help="simulation seed")
+    parser.add_argument("--steps", type=int, default=100, help="simulation steps")
     args = parser.parse_args(argv)
+
+    if args.simulate:
+        from eve.simulation import Simulation
+
+        with Simulation(seed=args.seed, db_path=args.db) as simulation:
+            metrics = simulation.run(max_steps=args.steps)
+            print(simulation.world.render())
+            print()
+            for key, value in metrics.to_dict().items():
+                print(f"{key}: {value}")
+        return 0
 
     with Colony(db_path=args.db) as colony:
         if args.replay:

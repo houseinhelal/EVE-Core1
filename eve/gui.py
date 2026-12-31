@@ -71,3 +71,11 @@ def launch_gui(db_path: str = "data/eve.db") -> None:  # pragma: no cover
     entry.bind("<Return>", on_send)
     tk.Button(window, text="ابعت", command=on_send).pack(pady=(0, 8))
     window.mainloop()
+
+
+THEME = {
+    "bg": "#0f2a3d", "fg": "#f4f1ea", "accent": "#e0a458",
+    "font": ("Segoe UI", 12), "title": "EVE — مساعد حسين",
+}
+QUICK_ACTIONS = ["ايه مهامي", "طقس القاهرة", "افحصي نفسك",
+                 "تقرير أسبوعي", "ايه أدواتك؟"]

@@ -50,6 +50,7 @@ class ColonyRuntime:
         self.missions = MissionStore(db_path)
         self.stats = SessionStats()
         self._pending_quiz: dict | None = None
+        self._last_topic: str = ""
 
     def handle(self, text: str) -> str:
         """Process one line; never crash on the owner."""
@@ -65,8 +66,12 @@ class ColonyRuntime:
             return ""
         if line.startswith("/"):
             return self._command(line)
+        if line in ("وإيه كمان", "وبعدين", "كمل", "ايه كمان") and self._last_topic:
+            return (f"آخر موضوع كنا فيه: {self._last_topic}. "
+                    "قولي عايز تكمل فيه ازاي، أو افتح موضوع جديد.")
         understood = self._understand(line)
         if understood is not None:
+            self._last_topic = line
             return understood
         result = self.colony.run_cycle(line)
         self.stats.cycles += 1
@@ -189,6 +194,10 @@ class ColonyRuntime:
         if "احميني" in line or "حماية" in line and "قائمة" in line:
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"
+        if "تقرير أسبوعي" in line or "تقرير الأسبوع" in line:
+            from eve.reports import weekly_report
+
+            return weekly_report(self.missions)
         if any(w in line for w in ("أدواتك", "قدراتك", "بتعرفي تعملي ايه",
                                    "صحتك", "حالتك")):
             from eve.orchestrator import TOOLS, health

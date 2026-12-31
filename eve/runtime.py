@@ -144,6 +144,24 @@ class ColonyRuntime:
             return (f"قوتها: {report['level']} "
                     f"({report['entropy_bits']} بت، طول {report['length']}). "
                     f"{report['advice']}")
+        if "قرض" in line:
+            from eve import finance
+
+            nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+            if len(nums) >= 3:
+                r = finance.loan_cost(nums[0], nums[1] / 100, int(nums[2]))
+                return (f"القسط الشهري {r['monthly_payment']}، "
+                        f"الإجمالي {r['total_paid']}. {r['verdict']}")
+            return "قولي: قرض كام، فايدة كام في المية، على كام شهر."
+        if "هدف ادخار" in line or "أوفر" in line:
+            from eve import finance
+
+            nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+            if len(nums) >= 3:
+                r = finance.simulate_savings_goal(nums[0], nums[1], int(nums[2]))
+                return (f"{r['verdict']} النتيجة الوسطى {r['median_final']}، "
+                        f"أسوأ 10% {r['bad_case_final']}.")
+            return "قولي: هدف ادخار كام، هتوفر كام شهريًا، في كام شهر."
         if "افحص جهازي" in line or "اختبر جهازي" in line:
             from eve import lab
 

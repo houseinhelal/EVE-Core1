@@ -51,3 +51,23 @@ class RuntimeFieldTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LabTests(unittest.TestCase):
+    def test_offensive_gate_refuses_others(self):
+        from eve import lab
+
+        self.assertFalse(lab.authorize_target("example.com")["allowed"])
+        self.assertTrue(lab.authorize_target("127.0.0.1")["allowed"])
+        self.assertTrue(
+            lab.authorize_target("my-pc", {"my-pc"})["allowed"])
+        refused = lab.scan_local_services("example.com")
+        self.assertTrue(refused["refused"])
+
+    def test_password_attack_simulation(self):
+        from eve import lab
+
+        weak = lab.simulate_password_attack(20)
+        strong = lab.simulate_password_attack(90)
+        self.assertIn("ثانية", weak["estimated_crack_time"])
+        self.assertIn("سنة", strong["estimated_crack_time"])

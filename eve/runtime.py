@@ -144,6 +144,14 @@ class ColonyRuntime:
             return (f"قوتها: {report['level']} "
                     f"({report['entropy_bits']} بت، طول {report['length']}). "
                     f"{report['advice']}")
+        if "افحص جهازي" in line or "اختبر جهازي" in line:
+            from eve import lab
+
+            report = lab.scan_local_services()
+            warnings = "؛ ".join(report["warnings"]) or "لا تحذيرات"
+            return (f"{report['verdict']} "
+                    f"منافذ مفتوحة: {report['open_ports'] or 'لا شيء'}. "
+                    f"{warnings}")
         if "احميني" in line or "حماية" in line and "قائمة" in line:
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"

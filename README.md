@@ -34,6 +34,10 @@ zero-budget import guard) and proposes reports through the Critic
 gate, never modifying code itself. The whole project is built and
 run at zero budget. See `docs/v0.3-guardian.md`.
 
+v0.4 lets the guardian turn safely auto-fixable findings into
+Critic-approved pull-request proposals (docs only; publishing and
+merging stay human decisions). See `docs/v0.4-guardian-pr.md`.
+
 ## Quick start
 
 ```bash
@@ -45,7 +49,7 @@ python -m eve.main
 python -m eve.main "hello colony"
 python -m eve.main --replay
 python -m eve.main --simulate --seed 42 --steps 100
-python -m eve.main --guardian
+python -m eve.main --guardian --propose-pr
 pytest
 ```
 
@@ -61,10 +65,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2 simulation, v0.3 guardian
+docs/           architecture, principles, safety, v0.2-v0.4 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.4 — guardian proposals as pull requests, still
-Critic-gated and human-approved, still zero budget**.
+Next milestone: **v0.5 — semantic memory and a smarter reasoning
+zooid, still local and zero budget**.

@@ -10,6 +10,7 @@ from eve.core.events import Event, EventType
 from eve.core.memory import EventMemory
 from eve.core.state import SharedState
 from eve.guardian.checks import Finding, run_all_checks
+from eve.guardian.proposal import Proposal, build_proposal, write_proposal
 from eve.guardian.zooids import (
     GuardianActionZooid,
     GuardianMemoryZooid,
@@ -27,6 +28,9 @@ class GuardianReport:
     prior_runs: int = 0
     repeat_finding_paths: list[str] = field(default_factory=list)
     approved: bool = False
+    proposal: Proposal | None = None
+    proposal_approved: bool = False
+    proposal_files: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -36,6 +40,9 @@ class GuardianReport:
             "prior_runs": self.prior_runs,
             "repeat_finding_paths": self.repeat_finding_paths,
             "approved": self.approved,
+            "proposal": self.proposal.to_dict() if self.proposal else None,
+            "proposal_approved": self.proposal_approved,
+            "proposal_files": list(self.proposal_files),
         }
 
 
@@ -67,7 +74,9 @@ class Guardian:
         self.memory.store(event)
         self._log.append(event)
 
-    def run(self) -> GuardianReport:
+    def run(
+        self, propose_pr: bool = False, proposal_dir: str | Path = "data"
+    ) -> GuardianReport:
         findings = run_all_checks(self.root, run_tests=self.run_tests)
         stimulus = Event(
             type=EventType.STIMULUS_RECEIVED,
@@ -93,6 +102,17 @@ class Guardian:
             elif event.type is EventType.ACTION_EXECUTED:
                 report.approved = True
                 report.summary = event.payload.get("response_text", "")
+        if propose_pr:
+            proposal = build_proposal(findings)
+            if proposal is not None:
+                report.proposal = proposal
+                # The Critic gate decides whether this proposal may
+                # be published; merging stays a human decision.
+                reasons = CriticZooid(self.bus).review(proposal.critic_payload())
+                report.proposal_approved = not reasons
+                if report.proposal_approved:
+                    json_path, md_path = write_proposal(proposal, proposal_dir)
+                    report.proposal_files = [str(json_path), str(md_path)]
         return report
 
     def close(self) -> None:

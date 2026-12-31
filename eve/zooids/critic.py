@@ -12,7 +12,7 @@ from eve.core.events import Event, EventType
 from eve.zooids.base import Zooid
 
 ALLOWED_ACTION_KINDS = frozenset(
-    {"respond", "store_note", "noop", "move", "rest", "report"}
+    {"respond", "store_note", "noop", "move", "rest", "report", "propose_pr"}
 )
 MIN_CONFIDENCE = 0.5
 
@@ -47,6 +47,19 @@ class CriticZooid(Zooid):
             energy = proposal.get("energy")
             if isinstance(energy, (int, float)) and cost > energy:
                 reasons.append("predicted energy cost exceeds current energy")
+        if kind == "propose_pr":
+            paths = proposal.get("changed_paths") or []
+            if not paths:
+                reasons.append("a PR proposal needs at least one changed file")
+            for path in paths:
+                if path.startswith(".github/workflows/"):
+                    reasons.append(
+                        f"guardian proposals may not touch workflows: {path}"
+                    )
+                elif not (path.startswith("docs/") or path == "README.md"):
+                    reasons.append(
+                        f"guardian proposals may only touch docs: {path}"
+                    )
         return reasons
 
     def _on_proposal(self, event: Event) -> None:

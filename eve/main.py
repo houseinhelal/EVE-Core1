@@ -76,14 +76,43 @@ def main(argv: list[str] | None = None) -> int:
         help="print the colony's day summary from its memory log",
     )
     parser.add_argument("--date", default=None, help="summary date YYYY-MM-DD")
+    parser.add_argument("--task", default=None, help="add a task (mission A)")
+    parser.add_argument("--tasks", action="store_true", help="list open tasks")
+    parser.add_argument("--habit", default=None, help="log a habit (mission D)")
+    parser.add_argument("--habits", action="store_true", help="habit stats")
+    parser.add_argument("--learn", default=None, help="'topic: note' (mission C)")
+    parser.add_argument("--watch", default=None, help="watch a folder (mission B)")
     args = parser.parse_args(argv)
+
+    if any([args.task, args.tasks, args.habit, args.habits, args.learn, args.watch]):
+        from eve.runtime import ColonyRuntime
+
+        with ColonyRuntime(db_path=args.db) as runtime:
+            if args.task:
+                print(runtime.handle(f"/task {args.task}"))
+            if args.tasks:
+                print(runtime.handle("/tasks"))
+            if args.habit:
+                print(runtime.handle(f"/habit {args.habit}"))
+            if args.habits:
+                print(runtime.handle("/habits"))
+            if args.learn:
+                print(runtime.handle(f"/learn {args.learn}"))
+            if args.watch:
+                print(runtime.handle(f"/watch {args.watch}"))
+        return 0
 
     if args.summary:
         from eve.core.memory import EventMemory
         from eve.summary import render_summary, summarize_day
 
-        with EventMemory(args.db) as memory:
-            print(render_summary(summarize_day(memory, args.date)), end="")
+        from eve.missions import MissionStore
+
+        with EventMemory(args.db) as memory, MissionStore(args.db) as missions:
+            print(
+                render_summary(summarize_day(memory, args.date, missions)),
+                end="",
+            )
         return 0
 
     if args.chat:

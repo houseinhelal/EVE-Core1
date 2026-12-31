@@ -17,9 +17,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from eve.core.colony import Colony
-from eve.core.events import EventType
+from eve.core.events import Event, EventType
+from eve.missions import MissionStore
 
-_COMMANDS = ("/status", "/memory", "/summary", "/help", "/quit", "/exit")
+_COMMANDS = (
+    "/status", "/memory", "/summary",
+    "/task <text>", "/tasks", "/done <id>", "/find <query>",
+    "/watch <path>", "/guard <path>",
+    "/learn <topic>: <note>", "/journal", "/quiz", "/answer <text>",
+    "/habit <name>", "/habits",
+    "/help", "/quit", "/exit",
+)
 
 
 @dataclass
@@ -39,7 +47,9 @@ class ColonyRuntime:
 
     def __init__(self, db_path: str | Path = ":memory:") -> None:
         self.colony = Colony(db_path=db_path)
+        self.missions = MissionStore(db_path)
         self.stats = SessionStats()
+        self._pending_quiz: dict | None = None
 
     def handle(self, text: str) -> str:
         """Process one line: a session command or a governed stimulus."""
@@ -47,7 +57,7 @@ class ColonyRuntime:
         if not line:
             return ""
         if line.startswith("/"):
-            return self._command(line.lower())
+            return self._command(line)
         result = self.colony.run_cycle(line)
         self.stats.cycles += 1
         if result.response is not None:
@@ -57,30 +67,184 @@ class ColonyRuntime:
         reasons = "; ".join(result.blocked_reasons) or "no reason recorded"
         return f"Blocked by the Critic: {reasons}"
 
-    def _command(self, command: str) -> str:
-        if command == "/status":
-            s = self.status()
-            return (
-                f"uptime {s['uptime_seconds']:.0f}s | cycles {s['cycles']} "
-                f"(executed {s['executed']}, blocked {s['blocked']}) | "
-                f"events remembered {s['events_remembered']} | "
-                f"stimuli remembered {s['stimuli_remembered']}"
-            )
-        if command == "/memory":
-            stimuli = [
-                str(e.payload.get("text", ""))
-                for e in self.colony.memory.load_all()
-                if e.type is EventType.STIMULUS_RECEIVED
-            ]
-            if not stimuli:
-                return "No stimuli remembered yet."
-            return "\n".join(f"- {text}" for text in stimuli[-10:])
-        if command == "/summary":
-            from eve.summary import render_summary, summarize_day
+    def _governed_mission(self, mission: str, description: str, action):
+        """Propose a mission operation through the Critic gate; run it
+        only if approved. The verdict is recorded as events."""
+        proposal = Event(
+            type=EventType.ACTION_PROPOSED,
+            source="runtime",
+            payload={
+                "action_kind": "mission",
+                "mission": mission,
+                "response_text": description,
+                "confidence": 0.95,
+                "external": False,
+                "self_modification": False,
+                "rationale": "owner-requested mission operation",
+            },
+        )
+        self.colony.bus.publish(proposal)
+        events = [
+            e for e in self.colony.log
+            if e.correlation_id == proposal.correlation_id
+        ]
+        if any(e.type is EventType.ACTION_EXECUTED for e in events):
+            self.stats.executed += 1
+            return action()
+        self.stats.blocked += 1
+        reasons = next(
+            (e.payload.get("reasons", []) for e in events
+             if e.type is EventType.ACTION_BLOCKED),
+            ["no reason recorded"],
+        )
+        return f"Blocked by the Critic: {'; '.join(reasons)}"
 
-            return render_summary(summarize_day(self.colony.memory)).rstrip()
-        if command in ("/quit", "/exit"):
-            return "Session ended. Memory persists in the database."
+    def _command(self, line: str) -> str:
+        parts = line.split(None, 1)
+        command = parts[0].lower()
+        args = parts[1].strip() if len(parts) > 1 else ""
+        store = self.missions
+        try:
+            if command == "/status":
+                s = self.status()
+                return (
+                    f"uptime {s['uptime_seconds']:.0f}s | cycles {s['cycles']} "
+                    f"(executed {s['executed']}, blocked {s['blocked']}) | "
+                    f"events remembered {s['events_remembered']} | "
+                    f"stimuli remembered {s['stimuli_remembered']}"
+                )
+            if command == "/memory":
+                stimuli = [
+                    str(e.payload.get("text", ""))
+                    for e in self.colony.memory.load_all()
+                    if e.type is EventType.STIMULUS_RECEIVED
+                ]
+                if not stimuli:
+                    return "No stimuli remembered yet."
+                return "\n".join(f"- {text}" for text in stimuli[-10:])
+            if command == "/summary":
+                from eve.summary import render_summary, summarize_day
+
+                return render_summary(
+                    summarize_day(self.colony.memory, missions=store)
+                ).rstrip()
+            # A. Tasks
+            if command == "/task":
+                return self._governed_mission(
+                    "tasks", f"add task: {args}",
+                    lambda: f"Task #{store.add_task(args)['id']} added.",
+                )
+            if command == "/tasks":
+                tasks = store.open_tasks()
+                if not tasks:
+                    return "No open tasks. 🎉"
+                return "\n".join(
+                    f"#{t['id']} {'[!] ' if t['priority'] else ''}{t['text']}"
+                    for t in tasks
+                )
+            if command == "/done":
+                return self._governed_mission(
+                    "tasks", f"complete task {args}",
+                    lambda: "Done. ✅" if store.complete_task(int(args))
+                    else "No open task with that id.",
+                )
+            if command == "/find":
+                hits = store.search_memory(args)
+                if not hits:
+                    return "Nothing similar in tasks or journal."
+                return "\n".join(
+                    f"[{h['source']}] {h['text']} ({h['score']:.2f})"
+                    for h in hits
+                )
+            # B. Watcher
+            if command == "/watch":
+                def _watch():
+                    diff = store.watch(args or ".")
+                    if diff["baseline"]:
+                        return f"Baseline saved: {diff['files']} files in {diff['root']}."
+                    lines = [f"{diff['files']} files watched in {diff['root']}."]
+                    for label in ("added", "modified", "deleted"):
+                        if diff[label]:
+                            lines.append(f"{label}: " + ", ".join(diff[label]))
+                    if len(lines) == 1:
+                        lines.append("No changes since last watch.")
+                    return "\n".join(lines)
+
+                return self._governed_mission(
+                    "watcher", f"watch folder: {args or '.'}", _watch
+                )
+            if command == "/guard":
+                def _guard():
+                    report = store.guard(args or ".")
+                    lines = [
+                        f"Guardian on {report['root']}: "
+                        f"{report['errors']} error(s), "
+                        f"{report['warnings']} warning(s)."
+                    ]
+                    lines += [
+                        f"- [{f['severity']}] {f['path']}: {f['message']}"
+                        for f in report["findings"][:10]
+                    ]
+                    return "\n".join(lines)
+
+                return self._governed_mission(
+                    "watcher", f"guard folder: {args or '.'}", _guard
+                )
+            # C. Journal
+            if command == "/learn":
+                topic, _, note = args.partition(":")
+                return self._governed_mission(
+                    "journal", f"journal entry: {topic.strip()}",
+                    lambda: f"Learned #{store.add_journal(topic, note)['id']}: {topic.strip()}",
+                )
+            if command == "/journal":
+                entries = store.journal_entries()
+                if not entries:
+                    return "Journal is empty. Use /learn <topic>: <note>."
+                return "\n".join(
+                    f"#{e['id']} {e['topic']}: {e['note']}" for e in entries
+                )
+            if command == "/quiz":
+                self._pending_quiz = store.quiz()
+                if not self._pending_quiz:
+                    return "Journal is empty — nothing to quiz yet."
+                return (
+                    f"Quiz: what did you learn about "
+                    f"'{self._pending_quiz['topic']}'? Answer with /answer <text>."
+                )
+            if command == "/answer":
+                if not self._pending_quiz:
+                    return "No quiz pending. Start with /quiz."
+                score = store.check_answer(self._pending_quiz["note"], args)
+                note = self._pending_quiz["note"]
+                self._pending_quiz = None
+                verdict = "Correct! 🎉" if score >= 0.35 else "Not quite."
+                return f"{verdict} (similarity {score:.2f}) Note was: {note}"
+            # D. Habits
+            if command == "/habit":
+                def _habit():
+                    result = store.log_habit(args)
+                    return (
+                        f"Habit '{result['name']}' logged for {result['day']}. "
+                        f"Streak: {result['streak']} day(s). 🔥"
+                    )
+
+                return self._governed_mission(
+                    "habits", f"log habit: {args}", _habit
+                )
+            if command == "/habits":
+                stats = store.habit_stats()
+                if not stats:
+                    return "No habits yet. Use /habit <name>."
+                return "\n".join(
+                    f"{h['name']}: {h['total_days']} day(s), "
+                    f"streak {h['streak']}, last {h['last']}"
+                    for h in stats
+                )
+            if command in ("/quit", "/exit"):
+                return "Session ended. Memory persists in the database."
+        except (ValueError, OSError) as exc:
+            return f"Error: {exc}"
         return "Commands: " + ", ".join(_COMMANDS) + " — anything else is a stimulus."
 
     def status(self) -> dict:
@@ -115,6 +279,7 @@ class ColonyRuntime:
         return self.stats
 
     def close(self) -> None:
+        self.missions.close()
         self.colony.close()
 
     def __enter__(self) -> "ColonyRuntime":

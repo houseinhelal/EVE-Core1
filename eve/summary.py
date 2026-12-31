@@ -15,7 +15,7 @@ from eve.core.memory import EventMemory
 from eve.core.semantic import tokenize
 
 
-def summarize_day(memory: EventMemory, day: str | None = None) -> dict:
+def summarize_day(memory: EventMemory, day: str | None = None, missions=None) -> dict:
     """Summarize one UTC day (default: today) from the event log."""
     day = day or date.today().isoformat()
     events = [e for e in memory.load_all() if e.timestamp.startswith(day)]
@@ -44,6 +44,8 @@ def summarize_day(memory: EventMemory, day: str | None = None) -> dict:
         "guardian_reports": len(guardian_reports),
         "top_topics": [word for word, _ in topics.most_common(5)],
         "blocked_examples": [t for t in blocked_texts if t][:3],
+        "open_tasks": len(missions.open_tasks()) if missions else None,
+        "habits": missions.habit_stats() if missions else [],
         "last_stimulus": next(
             (str(e.payload["text"]) for e in reversed(stimuli)
              if e.payload.get("text")),
@@ -62,6 +64,12 @@ def render_summary(summary: dict) -> str:
         f"- Guardian reports: {summary['guardian_reports']}",
         f"- Events recorded: {summary['events']}",
     ]
+    if summary.get("open_tasks") is not None:
+        lines.append(f"- Open tasks: {summary['open_tasks']}")
+    for habit in summary.get("habits", []):
+        lines.append(
+            f"- Habit {habit['name']}: streak {habit['streak']} day(s)"
+        )
     if summary["top_topics"]:
         lines.append(f"- Top topics: {', '.join(summary['top_topics'])}")
     if summary["blocked_examples"]:

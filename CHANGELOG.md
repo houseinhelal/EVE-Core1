@@ -3,6 +3,10 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.10 — Understanding & the non-typical brain
+- Plain Egyptian Arabic intents, owner profile memory, frank Monte
+  Carlo decision simulation with named blind spots, no fake guarantees.
+
 ## v0.9 — Polish & proof
 - One-command demo (`--demo`) touring every mission.
 - Changelog, README showcase, v1.0 readiness review.

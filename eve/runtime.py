@@ -58,6 +58,9 @@ class ColonyRuntime:
             return ""
         if line.startswith("/"):
             return self._command(line)
+        understood = self._understand(line)
+        if understood is not None:
+            return understood
         result = self.colony.run_cycle(line)
         self.stats.cycles += 1
         if result.response is not None:
@@ -66,6 +69,82 @@ class ColonyRuntime:
         self.stats.blocked += 1
         reasons = "; ".join(result.blocked_reasons) or "no reason recorded"
         return f"Blocked by the Critic: {reasons}"
+
+    def _understand(self, line: str) -> str | None:
+        """Plain Egyptian Arabic -> mission, no commands needed."""
+        from eve.understand import parse_decision_options, parse_intent
+
+        intent = parse_intent(line)
+        if intent is None:
+            return None
+        store = self.missions
+        if intent.kind == "task" and intent.argument:
+            return self._governed_mission(
+                "tasks", f"add task: {intent.argument}",
+                lambda: f"تمام، سجلتها مهمة #{store.add_task(intent.argument)['id']}: {intent.argument}",
+            )
+        if intent.kind == "tasks":
+            return self._command("/tasks")
+        if intent.kind == "summary":
+            return self._command("/summary")
+        if intent.kind == "habits":
+            return self._command("/habits")
+        if intent.kind == "habit" and intent.argument:
+            return self._command(f"/habit {intent.argument}")
+        if intent.kind == "learn" and intent.argument:
+            topic = intent.argument.split(" ")[0]
+            return self._governed_mission(
+                "journal", f"journal entry: {topic}",
+                lambda: f"تمام، حفظتها في دفتر التعلم: {intent.argument}"
+                if store.add_journal(topic, intent.argument) else "",
+            )
+        if intent.kind == "profile":
+            key, _, value = intent.argument.partition("=")
+            return self._governed_mission(
+                "tasks", f"remember profile {key}",
+                lambda: (store.set_profile(key, value),
+                         f"تمام، حفظتها عنك: {key} = {value}. "
+                         "كل ما أعرفك أكتر، أفهمك أسرع.")[1],
+            )
+        if intent.kind == "decision":
+            names = parse_decision_options(line)
+            if len(names) >= 2:
+                return self._decide(names)
+            return (
+                "بصراحة: محتاج الاختيارات واضحة عشان أحاكيها. "
+                "قولي مثلًا: اختار بين الشغل ولا الدراسة."
+            )
+        if intent.kind == "recall":
+            hits = store.search_memory(intent.argument or line)
+            if hits:
+                return "فاكر: " + "؛ ".join(h["text"] for h in hits)
+            return "بصراحة: مش فاكر حاجة قريبة من دي لسه."
+        return None
+
+    def _decide(self, names: list[str]) -> str:
+        """Simulate the options before speaking. Inputs are honestly
+        uncertain until Housein supplies real numbers."""
+        from eve.brain import Option, render_result, simulate_decision
+
+        options = []
+        for name in names:
+            hits = self.missions.search_memory(name)
+            relevance = hits[0]["score"] if hits else 0.0
+            options.append(
+                Option(
+                    name=name,
+                    benefit=5.0 + 3.0 * relevance,
+                    cost=5.0,
+                    risk=5.0,
+                    uncertainty=0.65,
+                )
+            )
+        result = simulate_decision(options)
+        return (
+            render_result(result)
+            + "\n\nتنبيه صريح: دي محاكاة بمعلومات ناقصة. "
+            "لو قلت لي تكلفة ومخاطرة كل اختيار، النتيجة تبقى أدق بكتير."
+        )
 
     def _governed_mission(self, mission: str, description: str, action):
         """Propose a mission operation through the Critic gate; run it

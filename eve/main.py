@@ -8,6 +8,8 @@ Examples:
     python -m eve.main --simulate --seed 42 --steps 100
     python -m eve.main --guardian
     python -m eve.main --guardian --propose-pr
+    python -m eve.main --chat
+    python -m eve.main --evaluate --seeds 20 --steps 200
 """
 
 from __future__ import annotations
@@ -56,7 +58,31 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="with --guardian, write a Critic-approved PR proposal to data/",
     )
+    parser.add_argument(
+        "--chat",
+        action="store_true",
+        help="run a continuous colony session (v0.6 runtime)",
+    )
+    parser.add_argument(
+        "--evaluate",
+        action="store_true",
+        help="evaluate the colony against a random-walker baseline",
+    )
+    parser.add_argument("--seeds", type=int, default=20, help="evaluation seed count")
     args = parser.parse_args(argv)
+
+    if args.chat:
+        from eve.runtime import ColonyRuntime
+
+        with ColonyRuntime(db_path=args.db) as runtime:
+            runtime.run_repl()
+        return 0
+
+    if args.evaluate:
+        from eve.evaluation import evaluate
+
+        print(json.dumps(evaluate(range(args.seeds), args.steps), indent=2))
+        return 0
 
     if args.guardian:
         from eve.guardian import Guardian

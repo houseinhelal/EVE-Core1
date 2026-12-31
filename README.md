@@ -43,6 +43,12 @@ standard library only), recall questions answered from memory with a
 similarity score, and reasoning that learns from previously blocked
 similar requests. See `docs/v0.5-semantic-memory.md`.
 
+v0.6 adds continuous operation (a persistent colony session,
+`--chat`) and a baseline evaluation proving the adaptive colony
+outperforms a random walker (53.15 vs 2.2 avg resources over
+20 seeds × 200 steps, zero hazard hits). See
+`docs/v0.6-runtime-evaluation.md`.
+
 ## Quick start
 
 ```bash
@@ -55,6 +61,8 @@ python -m eve.main "hello colony"
 python -m eve.main --replay
 python -m eve.main --simulate --seed 42 --steps 100
 python -m eve.main --guardian --propose-pr
+python -m eve.main --chat
+python -m eve.main --evaluate --seeds 20 --steps 200
 pytest
 ```
 
@@ -70,10 +78,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.5 mission docs
+docs/           architecture, principles, safety, v0.2-v0.6 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.6 — continuous operation (persistent
-loop/interface) and longer baseline evaluation, still zero budget**.
+Next milestone: **v0.7 — guardian grows up (more safe auto-fixes,
+scheduled runs, session summaries), still zero budget**.

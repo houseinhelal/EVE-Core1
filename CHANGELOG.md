@@ -1,0 +1,40 @@
+# Changelog
+
+All versions built and run at zero budget: Python standard library,
+SQLite, public GitHub, local execution.
+
+## v0.9 — Polish & proof
+- One-command demo (`--demo`) touring every mission.
+- Changelog, README showcase, v1.0 readiness review.
+
+## v0.8 — Four real owner missions
+- Tasks & personal memory, project/file watcher, programming learning
+  journal with quizzes, daily habit tracker — all Critic-governed.
+
+## v0.7 — The guardian grows up
+- Doc-hygiene checks with safe auto-fixes, broken-link reporting,
+  colony day summary, scheduled weekly guardian run.
+
+## v0.6 — Continuous operation & baseline evaluation
+- Persistent colony session (`--chat`); colony beats a random-walker
+  baseline 53.15 vs 2.2 avg resources (20 seeds x 200 steps).
+
+## v0.5 — Semantic memory & smarter reasoning
+- TF-IDF recall with EN/AR synonyms, recall questions answered from
+  memory, learning from previously blocked similar requests.
+
+## v0.4 — Guardian proposals as pull requests
+- Safely auto-fixable findings become Critic-approved, docs-only PR
+  proposals; publishing and merging stay human decisions.
+
+## v0.3 — Code guardian mission
+- Syntax, tests, docs, TODO, and zero-budget import checks, reported
+  through the Critic gate; never modifies code itself.
+
+## v0.2 — Grid-world survival mission
+- Deterministic grid world with measurable adaptive internal state
+  (energy, curiosity, uncertainty) driving explore/exploit decisions.
+
+## v0.1 — Minimal colony
+- Specialized Zooids on a typed Neural Bus, SQLite event memory,
+  explicit Critic gate before any action, replayable behavior.

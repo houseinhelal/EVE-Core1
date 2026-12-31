@@ -82,7 +82,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--habits", action="store_true", help="habit stats")
     parser.add_argument("--learn", default=None, help="'topic: note' (mission C)")
     parser.add_argument("--watch", default=None, help="watch a folder (mission B)")
+    parser.add_argument(
+        "--demo", action="store_true",
+        help="run the one-command colony demo (v0.9)",
+    )
     args = parser.parse_args(argv)
+
+    if args.demo:
+        from eve.demo import run_demo
+
+        run_demo()
+        return 0
 
     if any([args.task, args.tasks, args.habit, args.habits, args.learn, args.watch]):
         from eve.runtime import ColonyRuntime

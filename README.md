@@ -38,6 +38,11 @@ v0.4 lets the guardian turn safely auto-fixable findings into
 Critic-approved pull-request proposals (docs only; publishing and
 merging stay human decisions). See `docs/v0.4-guardian-pr.md`.
 
+v0.5 adds semantic memory: recall by meaning (TF-IDF + EN/AR synonyms,
+standard library only), recall questions answered from memory with a
+similarity score, and reasoning that learns from previously blocked
+similar requests. See `docs/v0.5-semantic-memory.md`.
+
 ## Quick start
 
 ```bash
@@ -65,10 +70,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.4 mission docs
+docs/           architecture, principles, safety, v0.2-v0.5 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.5 — semantic memory and a smarter reasoning
-zooid, still local and zero budget**.
+Next milestone: **v0.6 — continuous operation (persistent
+loop/interface) and longer baseline evaluation, still zero budget**.

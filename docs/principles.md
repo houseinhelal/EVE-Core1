@@ -14,3 +14,8 @@
    persisted before it is acted on.
 5. **Governance before action.** Reasoning proposes; the Critic
    decides; Action executes only what was approved.
+6. **Zero budget.** The whole project is built and run for free:
+   Python standard library, SQLite, a public GitHub repository, and
+   local execution. No paid APIs, no paid hosting, no paid services —
+   any future dependency must have a free path or it does not enter
+   the project.

@@ -1,0 +1,177 @@
+"""EVE's field capabilities: cybersecurity (defensive), physics,
+engineering.
+
+Honest scope, stated to the owner: EVE cannot swallow "all the
+world's data" on a zero budget, and it will not attack other people.
+What it can do is carry curated, practical expertise and execute it
+locally on request:
+
+- Cybersecurity = defense: password strength, suspicious-link
+  analysis, file fingerprinting, a plain-language protection audit.
+- Physics = real formulas with units, computed, not guessed.
+- Engineering = practical calculations (loads, beams, Ohm's law,
+  gear ratios) with the formula shown.
+
+Every answer shows its reasoning so the owner can trust or challenge
+it. Standard library only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+# --- Cybersecurity (defensive only) ----------------------------------
+
+def password_strength(password: str) -> dict:
+    """Estimate strength; never store or echo the password itself."""
+    length = len(password)
+    classes = sum(
+        bool(re.search(pattern, password))
+        for pattern in (r"[a-z]", r"[A-Z]", r"\d", r"[^A-Za-z0-9]")
+    )
+    pool = (26 if re.search(r"[a-z]", password) else 0) + \
+        (26 if re.search(r"[A-Z]", password) else 0) + \
+        (10 if re.search(r"\d", password) else 0) + \
+        (33 if re.search(r"[^A-Za-z0-9]", password) else 0)
+    entropy = length * math.log2(pool) if pool else 0.0
+    common = password.lower() in {
+        "password", "123456", "12345678", "qwerty", "admin",
+        "letmein", "iloveyou", "111111", "abc123",
+    }
+    if common or entropy < 28:
+        level, advice = "ضعيفة جدًا", "غيّرها فورًا، دي تتكسر في ثواني."
+    elif entropy < 50:
+        level, advice = "ضعيفة", "طوّلها وخليها جملة من كلمات ما لهاش علاقة ببعض."
+    elif entropy < 75:
+        level, advice = "متوسطة", "كويسة، والأقوى تبقى أطول مع رموز."
+    else:
+        level, advice = "قوية", "دي صعبة جدًا في الكسر بالتخمين."
+    return {"entropy_bits": round(entropy, 1), "length": length,
+            "character_classes": classes, "level": level, "advice": advice}
+
+
+_SUSPICIOUS_TLDS = {"zip", "mov", "xyz", "top", "click", "loan", "work"}
+_BRANDS = ("google", "facebook", "microsoft", "apple", "amazon",
+           "paypal", "whatsapp", "instagram", "bank")
+
+
+def analyze_url(url: str) -> dict:
+    """Flag phishing signs in a link, with reasons in plain Arabic."""
+    candidate = url if "://" in url else f"https://{url}"
+    parsed = urlparse(candidate)
+    host = (parsed.hostname or "").lower()
+    reasons: list[str] = []
+    if parsed.scheme != "https":
+        reasons.append("مش https، يعني الاتصال مش مشفر")
+    if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", host):
+        reasons.append("العنوان أرقام IP مش اسم موقع، علامة خطر معروفة")
+    if "@" in candidate.split("://", 1)[-1].split("/", 1)[0]:
+        reasons.append("فيه @ في العنوان، حيلة لإخفاء الموقع الحقيقي")
+    if host.count(".") >= 3:
+        reasons.append("نطاقات فرعية كتير، أسلوب شائع في التصيد")
+    tld = host.rsplit(".", 1)[-1] if "." in host else ""
+    if tld in _SUSPICIOUS_TLDS:
+        reasons.append(f"امتداد .{tld} بيستخدم كتير في الروابط الخبيثة")
+    for brand in _BRANDS:
+        if brand in host and not host.endswith(f"{brand}.com"):
+            reasons.append(f"بيقلد اسم {brand} بس مش موقعه الرسمي")
+            break
+    if "-" in host and any(brand in host for brand in _BRANDS):
+        reasons.append("شرطات مع اسم علامة مشهورة، تقليد كلاسيكي")
+    verdict = (
+        "خطر: ما تفتحوش وما تدخلش أي بيانات."
+        if len(reasons) >= 2 else
+        "مشبوه: اتأكد من المصدر قبل ما تفتحه."
+        if reasons else
+        "ما فيش علامات خطر واضحة، بس ده مش ضمان أمان كامل."
+    )
+    return {"host": host, "reasons": reasons, "verdict": verdict}
+
+
+def file_fingerprint(path: str) -> dict:
+    """SHA-256 of a file: prove it is the same file, detect tampering."""
+    target = Path(path)
+    if not target.is_file():
+        return {"error": f"الملف مش موجود: {path}"}
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    return {"path": str(target), "size_bytes": target.stat().st_size,
+            "sha256": digest}
+
+
+def protection_audit() -> list[str]:
+    """Plain-language checklist EVE walks the owner through."""
+    return [
+        "كلمات سر مختلفة لكل حساب، وطويلة",
+        "تحقق بخطوتين (2FA) على الإيميل والبنوك",
+        "تحديثات النظام والمتصفح شغالة تلقائيًا",
+        "نسخة احتياطية من ملفاتك المهمة في مكان تاني",
+        "ما تفتحش روابط أو مرفقات من مصدر مش متأكد منه",
+        "اقفل الجهاز بكلمة سر أو بصمة لما تسيبه",
+    ]
+
+
+# --- Physics ----------------------------------------------------------
+
+def physics(name: str, **values: float) -> dict:
+    """Real formulas, computed with units shown."""
+    formulas = {
+        "kinetic_energy": (
+            lambda v: 0.5 * v["mass"] * v["velocity"] ** 2,
+            "KE = ½·m·v²", "joule"),
+        "potential_energy": (
+            lambda v: v["mass"] * 9.81 * v["height"],
+            "PE = m·g·h", "joule"),
+        "force": (lambda v: v["mass"] * v["acceleration"],
+                  "F = m·a", "newton"),
+        "velocity": (lambda v: v["distance"] / v["time"],
+                     "v = d/t", "m/s"),
+        "power": (lambda v: v["energy"] / v["time"], "P = E/t", "watt"),
+        "ohm_current": (lambda v: v["voltage"] / v["resistance"],
+                        "I = V/R", "ampere"),
+    }
+    if name not in formulas:
+        return {"error": f"معادلة مش معروفة: {name}",
+                "known": sorted(formulas)}
+    compute, formula, unit = formulas[name]
+    try:
+        result = compute(values)
+    except (KeyError, ZeroDivisionError) as error:
+        return {"error": f"بيانات ناقصة أو غلط: {error}", "formula": formula}
+    return {"result": round(result, 6), "unit": unit, "formula": formula}
+
+
+# --- Engineering ------------------------------------------------------
+
+def engineering(name: str, **values: float) -> dict:
+    """Practical engineering calculations with formulas shown."""
+    formulas = {
+        # Simply supported beam, center point load: M = P·L/4
+        "beam_moment": (lambda v: v["load"] * v["length"] / 4,
+                        "M = P·L/4", "newton·meter"),
+        # Stress = force / area
+        "stress": (lambda v: v["force"] / v["area"],
+                   "σ = F/A", "pascal"),
+        # Gear ratio
+        "gear_ratio": (lambda v: v["driven_teeth"] / v["driver_teeth"],
+                       "ratio = driven/driver", "ratio"),
+        # Electrical power
+        "electric_power": (lambda v: v["voltage"] * v["current"],
+                           "P = V·I", "watt"),
+        # Torque
+        "torque": (lambda v: v["force"] * v["radius"],
+                   "τ = F·r", "newton·meter"),
+    }
+    if name not in formulas:
+        return {"error": f"حساب مش معروف: {name}",
+                "known": sorted(formulas)}
+    compute, formula, unit = formulas[name]
+    try:
+        result = compute(values)
+    except (KeyError, ZeroDivisionError) as error:
+        return {"error": f"بيانات ناقصة أو غلط: {error}", "formula": formula}
+    return {"result": round(result, 6), "unit": unit, "formula": formula}

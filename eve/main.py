@@ -7,6 +7,7 @@ Examples:
     python -m eve.main --replay
     python -m eve.main --simulate --seed 42 --steps 100
     python -m eve.main --guardian
+    python -m eve.main --guardian --propose-pr
 """
 
 from __future__ import annotations
@@ -50,18 +51,32 @@ def main(argv: list[str] | None = None) -> int:
         help="run the v0.3 code guardian over this repository",
     )
     parser.add_argument("--path", default=".", help="repository path for --guardian")
+    parser.add_argument(
+        "--propose-pr",
+        action="store_true",
+        help="with --guardian, write a Critic-approved PR proposal to data/",
+    )
     args = parser.parse_args(argv)
 
     if args.guardian:
         from eve.guardian import Guardian
 
         with Guardian(root=args.path, db_path=args.db) as guardian:
-            report = guardian.run()
+            report = guardian.run(propose_pr=args.propose_pr)
             print(report.summary)
             print(f"healthy: {report.healthy}")
             print(f"prior guardian runs remembered: {report.prior_runs}")
             if report.repeat_finding_paths:
                 print(f"repeat finding paths: {report.repeat_finding_paths}")
+            if args.propose_pr:
+                if report.proposal and report.proposal_approved:
+                    print(f"PR proposal approved: {report.proposal.title}")
+                    print(f"branch: {report.proposal.branch}")
+                    print(f"files: {report.proposal_files}")
+                elif report.proposal:
+                    print("PR proposal was blocked by the Critic.")
+                else:
+                    print("No safe auto-fix to propose as a PR.")
         return 0 if report.healthy else 1
 
     if args.simulate:

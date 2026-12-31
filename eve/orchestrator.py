@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 
+
 TOOLS = {
     "brain": "محاكاة القرارات",
     "understand": "فهم المصري",
@@ -33,6 +34,15 @@ TOOLS = {
     "voice": "سمع وكلام",
     "gui": "واجهة الكمبيوتر",
 }
+
+
+# Explicit imports so frozen builds (PyInstaller) bundle every tool.
+from eve import (  # noqa: F401
+    actions, antivirus, backup, brain, builder, calls, coder,
+    commerce, daemon, digital_income, evolve, fields, finance, gui,
+    lab, life_fields, live_data, marketing, missions, office,
+    understand, voice,
+)
 
 
 def health() -> dict:

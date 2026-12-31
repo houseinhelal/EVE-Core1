@@ -39,3 +39,35 @@ class FinanceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommerceTests(unittest.TestCase):
+    def test_losing_product_called_out(self):
+        from eve.commerce import ProductIdea, unit_economics
+
+        report = unit_economics(ProductIdea("x", cost=90, price=100,
+                                            shipping=20))
+        self.assertLess(report["profit_per_sale"], 0)
+        self.assertIn("ما تبدأش", report["verdict"])
+
+    def test_simulation_and_ranking(self):
+        from eve.commerce import ProductIdea, rank_ideas, simulate_product
+
+        good = ProductIdea("good", cost=30, price=100, shipping=10,
+                           ad_cost_per_sale=10, demand_score=8,
+                           competition_score=3)
+        bad = ProductIdea("bad", cost=80, price=100, shipping=15,
+                          ad_cost_per_sale=20, demand_score=3,
+                          competition_score=9)
+        self.assertGreater(
+            simulate_product(good)["profit_probability"],
+            simulate_product(bad)["profit_probability"],
+        )
+        self.assertEqual(rank_ideas([bad, good])[0]["name"], "good")
+        self.assertIn("مش وعد", simulate_product(good)["verdict"])
+
+    def test_plan_marks_approval_gates(self):
+        from eve.commerce import ProductIdea, execution_plan
+
+        plan = execution_plan(ProductIdea("x", cost=1, price=2))
+        self.assertTrue(any("موافقتك" in step for step in plan))

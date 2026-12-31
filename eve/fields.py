@@ -77,6 +77,10 @@ def analyze_url(url: str) -> dict:
     tld = host.rsplit(".", 1)[-1] if "." in host else ""
     if tld in _SUSPICIOUS_TLDS:
         reasons.append(f"امتداد .{tld} بيستخدم كتير في الروابط الخبيثة")
+    lookalike = (host.replace("1", "l").replace("0", "o")
+                 .replace("3", "e").replace("5", "s"))
+    if lookalike != host and any(brand in lookalike for brand in _BRANDS):
+        reasons.append("أرقام بدل حروف في اسم علامة مشهورة، تقليد تصيد كلاسيكي")
     for brand in _BRANDS:
         if brand in host and not host.endswith(f"{brand}.com"):
             reasons.append(f"بيقلد اسم {brand} بس مش موقعه الرسمي")

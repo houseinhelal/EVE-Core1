@@ -52,7 +52,14 @@ class ColonyRuntime:
         self._pending_quiz: dict | None = None
 
     def handle(self, text: str) -> str:
-        """Process one line: a session command or a governed stimulus."""
+        """Process one line; never crash on the owner."""
+        try:
+            return self._handle(text)
+        except Exception as error:  # frank, not silent
+            return (f"حصل عطل داخلي وأنا بنفذ طلبك ({type(error).__name__}). "
+                    "طلبك ما اتنفذش، جرب تاني أو قوله بصيغة تانية.")
+
+    def _handle(self, text: str) -> str:
         line = text.strip()
         if not line:
             return ""
@@ -65,10 +72,15 @@ class ColonyRuntime:
         self.stats.cycles += 1
         if result.response is not None:
             self.stats.executed += 1
+            if result.response.startswith("Received:"):
+                return ("سجلتها في ذاكرتي، بس بصراحة مش فاهمة قصدك "
+                        "بالظبط. جرب تقولها كطلب واضح، زي: فكرني بكذا، "
+                        "أو ايه مهامي، أو احسب كذا، أو ابني لي موقع.")
             return result.response
         self.stats.blocked += 1
-        reasons = "; ".join(result.blocked_reasons) or "no reason recorded"
-        return f"Blocked by the Critic: {reasons}"
+        return ("الناقد وقف الطلب ده لأنه تنفيذ خارجي غير محكوم. "
+                "أنا ما بنفذش حذف أو تصرف في ملفاتك من غير موافقة "
+                "واضحة وخطوة محددة.")
 
     def _understand(self, line: str) -> str | None:
         """Plain Egyptian Arabic -> mission, no commands needed."""
@@ -177,6 +189,55 @@ class ColonyRuntime:
         if "احميني" in line or "حماية" in line and "قائمة" in line:
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"
+        if "طقس" in line or "الجو" in line:
+            from eve.live_data import weather
+
+            report = weather()
+            if "error" in report:
+                return report["error"]
+            return (f"طقس القاهرة دلوقتي: {report['temperature_c']} درجة، "
+                    f"رياح {report['wind_kmh']} كم/ساعة "
+                    f"({report['source']}).")
+        if any(w in line for w in ("ابني لي", "ابنيلي", "اعملي موقع",
+                                   "اعمل لي موقع", "ابني موقع")):
+            from eve.builder import build_project
+
+            language = ("website" if "موقع" in line else
+                        "android" if "أندرويد" in line or "اندرويد" in line
+                        else "python")
+            name_match = re.search(r"اسمه\s+(\S+)", line)
+            name = name_match.group(1) if name_match else "مشروعي"
+            result = build_project(name, language)
+            return (f"{result['delivery']} "
+                    f"الملفات: {', '.join(result['files'])}. "
+                    "الكتابة على جهازك بموافقتك.")
+        if "بحث عن" in line or "هيكل بحث" in line:
+            from eve.office import research_outline
+
+            topic = line.split("عن")[-1].strip() or line
+            outline = research_outline(topic)
+            steps = "\n".join(f"- {s}" for s in outline["structure"])
+            return f"هيكل بحث عن {topic}:\n{steps}\n{outline['note']}"
+        if "مؤشر كتلة" in line or "وزني" in line and "طولي" in line:
+            from eve.life_fields import bmi
+
+            nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+            if len(nums) >= 2:
+                height = nums[1] / 100 if nums[1] > 3 else nums[1]
+                report = bmi(nums[0], height)
+                return (f"مؤشر كتلة جسمك {report['bmi']} "
+                        f"({report['category']}). {report['note']}")
+            return "قولي وزنك بالكيلو وطولك بالسنتيمتر."
+        if "خطة مذاكرة" in line or "خطة دراسة" in line:
+            from eve.life_fields import study_plan
+
+            nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
+            days = int(nums[0]) if nums else 30
+            plan = study_plan("المادة", days, 2)
+            phases = "؛ ".join(
+                f"{p['phase']} من يوم {p['from_day']} ليوم {p['to_day']}"
+                for p in plan["plan"])
+            return f"خطة {days} يوم: {phases}. {plan['note']}"
         numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
         if "طاقة حركة" in line and len(numbers) >= 2:
             r = fields.physics("kinetic_energy", mass=numbers[0],

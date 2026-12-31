@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.19 — Responsive, no crashes
+- Stress-audit fixes: lookalike phishing, Arabic fallbacks, speech routes.
+
 ## v0.18 — Treating every audit point
 - Voice, installer, life fields, office, inference, backup, weather.
 

@@ -86,7 +86,22 @@ def main(argv: list[str] | None = None) -> int:
         "--demo", action="store_true",
         help="run the one-command colony demo (v0.9)",
     )
+    parser.add_argument("--gui", action="store_true",
+                        help="open the PC chat window (v0.14)")
+    parser.add_argument("--daemon", action="store_true",
+                        help="always-on scheduled wake-ups (v0.14)")
     args = parser.parse_args(argv)
+
+    if args.gui:
+        from eve.gui import launch_gui
+
+        launch_gui(db_path=args.db)
+        return 0
+    if args.daemon:
+        from eve.daemon import EveDaemon
+
+        EveDaemon(db_path=args.db).run()
+        return 0
 
     if args.demo:
         from eve.demo import run_demo

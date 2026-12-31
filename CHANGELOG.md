@@ -3,6 +3,10 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.14 — Closing the six gaps
+- PC GUI, teachable understanding, deeper fields, live data,
+  approval-gated actions, always-on daemon with voice.
+
 ## v0.13 — Marketing & content
 - Funnel economics, campaign simulation, A/B significance, content plans.
 

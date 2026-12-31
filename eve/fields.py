@@ -175,3 +175,38 @@ def engineering(name: str, **values: float) -> dict:
     except (KeyError, ZeroDivisionError) as error:
         return {"error": f"بيانات ناقصة أو غلط: {error}", "formula": formula}
     return {"result": round(result, 6), "unit": unit, "formula": formula}
+
+
+def security_headers(headers: dict) -> dict:
+    """Grade a site's protective headers (your own site audit)."""
+    lowered = {key.lower() for key in headers}
+    checks = {
+        "strict-transport-security": "بيفرض HTTPS",
+        "content-security-policy": "بيمنع حقن أكواد غريبة",
+        "x-content-type-options": "بيمنع تخمين نوع الملفات",
+        "x-frame-options": "بيمنع تضمين موقعك في صفحات خادعة",
+    }
+    missing = [f"{name} ({why})" for name, why in checks.items()
+               if name not in lowered]
+    return {"present": len(checks) - len(missing), "of": len(checks),
+            "missing": missing,
+            "verdict": "حماية قوية." if not missing else
+                       "فيه طبقات حماية ناقصة، ضيفها."}
+
+
+def projectile_range(speed: float, angle_degrees: float) -> dict:
+    """Physics: how far a projectile flies."""
+    import math as _math
+
+    radians = _math.radians(angle_degrees)
+    distance = speed ** 2 * _math.sin(2 * radians) / 9.81
+    return {"result": round(distance, 2), "unit": "meter",
+            "formula": "R = v²·sin(2θ)/g"}
+
+
+def concrete_volume(length: float, width: float, depth: float) -> dict:
+    """Engineering: concrete needed for a slab, with waste margin."""
+    volume = length * width * depth
+    return {"volume_m3": round(volume, 3),
+            "with_waste_m3": round(volume * 1.1, 3),
+            "note": "زودنا 10% هالك، ده الطبيعي في الموقع."}

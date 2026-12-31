@@ -40,11 +40,32 @@ _PROFILE_PATTERNS = (
 )
 
 
+# Owner-taught phrases: "لما أقول كذا قصدي مهمة" grows understanding.
+TAUGHT: dict[str, str] = {}
+
+
+def teach(phrase: str, kind: str) -> None:
+    TAUGHT[phrase.strip()] = kind
+
+
+_EXTRA_MARKERS = {
+    "task": ("اكتب عندك", "سجل عندك", "ما تنساش", "ماتنساش", "خلي بالك"),
+    "summary": ("اخبار اليوم", "أخبار اليوم", "حصل ايه", "حصل إيه"),
+    "habit": ("عملت رياضة", "اتمرنت", "ذاكرت النهاردة"),
+    "recall": ("كنت قلت", "قلت لك قبل كده", "فكرتني"),
+}
+for _kind, _markers in _EXTRA_MARKERS.items():
+    _PATTERNS.append((_kind, _markers))
+
+
 def parse_intent(text: str) -> Intent | None:
     """Return the intent behind plain speech, or None if unsure."""
     line = text.strip()
     if not line:
         return None
+    for phrase, kind in TAUGHT.items():
+        if phrase and phrase in line:
+            return Intent(kind, line.replace(phrase, "", 1).strip(" :،.-"))
     for pattern, key in _PROFILE_PATTERNS:
         match = re.search(pattern, line)
         if match:

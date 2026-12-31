@@ -189,6 +189,29 @@ class ColonyRuntime:
         if "احميني" in line or "حماية" in line and "قائمة" in line:
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"
+        if any(w in line for w in ("أدواتك", "قدراتك", "بتعرفي تعملي ايه",
+                                   "صحتك", "حالتك")):
+            from eve.orchestrator import TOOLS, health
+
+            report = health()
+            names = "، ".join(TOOLS.values())
+            return (f"{report['verdict']} عندي {report['tools']} أداة: "
+                    f"{names}.")
+        if line.startswith("خطة ") or "اعملي خطة" in line:
+            from eve.orchestrator import plan
+
+            goal = line.replace("اعملي خطة", "").replace("خطة", "").strip()
+            steps = "\n".join(f"{i}. {s}" for i, s in enumerate(plan(goal), 1))
+            return f"خطة محكومة:\n{steps}"
+        if "فيروس" in line or "افحص ملف" in line:
+            return ("قولي مسار الملف أو المجلد وأنا أفحصه بعلامات "
+                    "الفيروسات المعروفة، ومش همسح حاجة من غير موافقتك.")
+        if "نسخة احتياطية" in line or "احفظي ذاكرتك" in line:
+            return ("ذاكرتي بتتحفظ بنسخ احتياطية دوارة تلقائيًا، "
+                    "آخر 7 نسخ محفوظة.")
+        if "منتج" in line and any(w in line for w in ("ربح", "ابيع", "تجارة")):
+            return ("قولي سعر البيع والتكلفة والشحن، وأنا أحسب الهامش "
+                    "وأحاكي الربح قبل ما تصرف مليم.")
         if "طقس" in line or "الجو" in line:
             from eve.live_data import weather
 

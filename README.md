@@ -3,7 +3,7 @@
 [![tests](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml)
 [![guardian](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml)
 
-**EVE-Core v0.20 — a governed digital colony that remembers, adapts,
+**EVE-Core v0.21 — a governed digital colony that remembers, adapts,
 guards its own code, and works for its owner. Zero budget.**
 
 EVE is an experimental persistent digital colony inspired by the siphonophore: specialized **Zooids** coordinate through a typed Neural Bus, shared state, memory, goals, criticism, and governed action.
@@ -112,6 +112,10 @@ v0.20 adds the digital income operator: content channels,
 affiliate and remote-services pipelines, governed delegation.
 See `docs/v0.20-digital-income.md`.
 
+v0.21 adds the orchestrator: all 21 tools registered, health-
+checked, and planned across by one brain. See
+`docs/v0.21-orchestrator.md`.
+
 ## See it work (real transcript, `python -m eve.main --demo`)
 
 ```text
@@ -164,7 +168,7 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.20 mission docs
+docs/           architecture, principles, safety, v0.2-v0.21 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```

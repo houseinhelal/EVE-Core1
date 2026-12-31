@@ -3,6 +3,9 @@
 All versions built and run at zero budget: Python standard library,
 SQLite, public GitHub, local execution.
 
+## v0.21 — The brain conducts
+- Orchestrator registry, health check, governed multi-tool plans.
+
 ## v0.20 — Digital income operator
 - Channels, affiliate, services, governed delegation, compliance.
 

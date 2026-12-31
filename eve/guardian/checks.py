@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import io
+import re
 import tokenize
 import sys
 import unittest
@@ -162,11 +163,66 @@ def check_tests(root: Path) -> list[Finding]:
     ]
 
 
+def _doc_files(root: Path) -> list[Path]:
+    docs = [root / "README.md"] if (root / "README.md").exists() else []
+    if (root / "docs").exists():
+        docs += sorted((root / "docs").glob("*.md"))
+    return docs
+
+
+def check_docs_quality(root: Path) -> list[Finding]:
+    """Mechanical doc hygiene the guardian can safely auto-fix (v0.7):
+    missing H1 title, trailing whitespace, missing final newline."""
+    findings = []
+    for path in _doc_files(root):
+        rel = str(path.relative_to(root))
+        text = path.read_text(encoding="utf-8")
+        if not text.lstrip().startswith("# "):
+            findings.append(Finding(
+                "warning", rel, "document has no H1 title",
+                "add an H1 title so the document is identifiable",
+            ))
+        if any(line != line.rstrip() for line in text.splitlines()):
+            findings.append(Finding(
+                "warning", rel, "document has trailing whitespace",
+                "strip trailing whitespace",
+            ))
+        if text and not text.endswith("\n"):
+            findings.append(Finding(
+                "warning", rel, "document has no final newline",
+                "end the document with a newline",
+            ))
+    return findings
+
+
+_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+
+def check_broken_doc_links(root: Path) -> list[Finding]:
+    """Local markdown links pointing at files that do not exist.
+    Reported for a human; the guardian never guesses link targets."""
+    findings = []
+    for path in _doc_files(root):
+        rel = str(path.relative_to(root))
+        for target in _LINK.findall(path.read_text(encoding="utf-8")):
+            target = target.split("#")[0].strip()
+            if not target or "://" in target or target.startswith("mailto:"):
+                continue
+            if not (path.parent / target).exists():
+                findings.append(Finding(
+                    "warning", rel, f"broken local link: {target}",
+                    "fix or remove the link",
+                ))
+    return findings
+
+
 def run_all_checks(root: Path, run_tests: bool = True) -> list[Finding]:
     findings: list[Finding] = []
     findings += check_syntax(root)
     findings += check_zero_budget(root)
     findings += check_required_docs(root)
+    findings += check_docs_quality(root)
+    findings += check_broken_doc_links(root)
     findings += check_todos(root)
     if run_tests:
         findings += check_tests(root)

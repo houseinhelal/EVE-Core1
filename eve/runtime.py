@@ -19,7 +19,7 @@ from pathlib import Path
 from eve.core.colony import Colony
 from eve.core.events import EventType
 
-_COMMANDS = ("/status", "/memory", "/help", "/quit", "/exit")
+_COMMANDS = ("/status", "/memory", "/summary", "/help", "/quit", "/exit")
 
 
 @dataclass
@@ -75,6 +75,10 @@ class ColonyRuntime:
             if not stimuli:
                 return "No stimuli remembered yet."
             return "\n".join(f"- {text}" for text in stimuli[-10:])
+        if command == "/summary":
+            from eve.summary import render_summary, summarize_day
+
+            return render_summary(summarize_day(self.colony.memory)).rstrip()
         if command in ("/quit", "/exit"):
             return "Session ended. Memory persists in the database."
         return "Commands: " + ", ".join(_COMMANDS) + " — anything else is a stimulus."

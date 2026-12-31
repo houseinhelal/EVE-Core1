@@ -49,6 +49,11 @@ outperforms a random walker (53.15 vs 2.2 avg resources over
 20 seeds × 200 steps, zero hazard hits). See
 `docs/v0.6-runtime-evaluation.md`.
 
+v0.7 grows the guardian: doc-hygiene checks with safe auto-fixes in
+its proposals, broken-link reporting, a scheduled weekly guardian
+run, and a colony day summary (`--summary`). See
+`docs/v0.7-guardian-grows-up.md`.
+
 ## Quick start
 
 ```bash
@@ -63,6 +68,7 @@ python -m eve.main --simulate --seed 42 --steps 100
 python -m eve.main --guardian --propose-pr
 python -m eve.main --chat
 python -m eve.main --evaluate --seeds 20 --steps 200
+python -m eve.main --summary
 pytest
 ```
 
@@ -78,10 +84,10 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.6 mission docs
+docs/           architecture, principles, safety, v0.2-v0.7 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```
 
-Next milestone: **v0.7 — guardian grows up (more safe auto-fixes,
-scheduled runs, session summaries), still zero budget**.
+Next milestone: **v0.8 — a real task mission chosen by the owner,
+still governed and zero budget**.

@@ -103,7 +103,7 @@ class Guardian:
                 report.approved = True
                 report.summary = event.payload.get("response_text", "")
         if propose_pr:
-            proposal = build_proposal(findings)
+            proposal = build_proposal(findings, root=self.root)
             if proposal is not None:
                 report.proposal = proposal
                 # The Critic gate decides whether this proposal may

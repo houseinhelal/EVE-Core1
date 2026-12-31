@@ -10,6 +10,7 @@ Examples:
     python -m eve.main --guardian --propose-pr
     python -m eve.main --chat
     python -m eve.main --evaluate --seeds 20 --steps 200
+    python -m eve.main --summary
 """
 
 from __future__ import annotations
@@ -69,7 +70,21 @@ def main(argv: list[str] | None = None) -> int:
         help="evaluate the colony against a random-walker baseline",
     )
     parser.add_argument("--seeds", type=int, default=20, help="evaluation seed count")
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="print the colony's day summary from its memory log",
+    )
+    parser.add_argument("--date", default=None, help="summary date YYYY-MM-DD")
     args = parser.parse_args(argv)
+
+    if args.summary:
+        from eve.core.memory import EventMemory
+        from eve.summary import render_summary, summarize_day
+
+        with EventMemory(args.db) as memory:
+            print(render_summary(summarize_day(memory, args.date)), end="")
+        return 0
 
     if args.chat:
         from eve.runtime import ColonyRuntime

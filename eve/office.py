@@ -1,0 +1,88 @@
+"""Files, research, and accounting — organized, documented, exact."""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections import Counter
+from pathlib import Path
+
+
+def organize_report(root: str) -> dict:
+    """What is in this folder: types, sizes, duplicates."""
+    base = Path(root)
+    if not base.exists():
+        return {"error": f"المجلد مش موجود: {root}"}
+    by_suffix: Counter = Counter()
+    hashes: dict[str, list[str]] = {}
+    total = 0
+    for path in base.rglob("*"):
+        if path.is_file():
+            by_suffix[path.suffix.lower() or "(بدون امتداد)"] += 1
+            total += path.stat().st_size
+            if path.stat().st_size <= 5_000_000:
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                hashes.setdefault(digest, []).append(str(path))
+    duplicates = [group for group in hashes.values() if len(group) > 1]
+    return {"files": sum(by_suffix.values()), "total_bytes": total,
+            "by_type": dict(by_suffix), "duplicate_groups": duplicates,
+            "verdict": f"{len(duplicates)} مجموعة ملفات مكررة."
+                       if duplicates else "مفيش تكرار، المجلد منظم."}
+
+
+def research_outline(topic: str, sources: list[str] | None = None) -> dict:
+    """A research structure with sources kept explicit."""
+    return {
+        "topic": topic,
+        "structure": [
+            "المقدمة: المشكلة وأهميتها",
+            "أسئلة البحث",
+            "ما قاله السابقون (مراجعة مصادر)",
+            "المنهج: ازاي هتجمع وتحلل",
+            "النتائج",
+            "المناقشة: معناها وحدودها",
+            "الخلاصة والتوصيات",
+            "المراجع",
+        ],
+        "sources": sources or [],
+        "note": "EVE تساعدك تبني بحثك وتوثقه، وكل معلومة بمصدرها؛ "
+                "اللي مش متأكدة منه هتقوله.",
+    }
+
+
+class Ledger:
+    """Exact accounting: every number traceable to an entry."""
+
+    def __init__(self, db_path: str = ":memory:"):
+        self._conn = sqlite3.connect(db_path)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS ledger ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT, "
+            "kind TEXT, category TEXT, amount REAL, note TEXT)")
+        self._conn.commit()
+
+    def record(self, kind: str, category: str, amount: float,
+               day: str, note: str = "") -> int:
+        if kind not in ("income", "expense"):
+            raise ValueError("kind must be income or expense")
+        cursor = self._conn.execute(
+            "INSERT INTO ledger (day, kind, category, amount, note) "
+            "VALUES (?, ?, ?, ?, ?)", (day, kind, category, amount, note))
+        self._conn.commit()
+        return int(cursor.lastrowid)
+
+    def report(self, month: str | None = None) -> dict:
+        query = "SELECT kind, SUM(amount) AS total FROM ledger"
+        params: tuple = ()
+        if month:
+            query += " WHERE day LIKE ?"
+            params = (f"{month}%",)
+        rows = self._conn.execute(query + " GROUP BY kind", params).fetchall()
+        totals = {row["kind"]: row["total"] or 0.0 for row in rows}
+        income = totals.get("income", 0.0)
+        expense = totals.get("expense", 0.0)
+        return {"income": income, "expense": expense,
+                "net": round(income - expense, 2),
+                "verdict": "صافي ربح." if income >= expense
+                           else "بصراحة: المصروف أكبر من الدخل."}

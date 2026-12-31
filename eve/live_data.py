@@ -49,3 +49,19 @@ def crypto_price(coin: str = "bitcoin") -> dict:
     except Exception as error:
         return {"error": f"مش قادر أجيب السعر الحي دلوقتي: {error}",
                 "coin": coin}
+
+
+def weather(latitude: float = 30.0444, longitude: float = 31.2357) -> dict:
+    """Free Open-Meteo weather (no key). Default: Cairo."""
+    try:
+        data = _get_json(
+            "https://api.open-meteo.com/v1/forecast"
+            f"?latitude={latitude}&longitude={longitude}"
+            "&current=temperature_2m,wind_speed_10m")
+        current = data["current"]
+        return {"temperature_c": current["temperature_2m"],
+                "wind_kmh": current["wind_speed_10m"],
+                "source": "open-meteo.com",
+                "fetched_at": datetime.now(timezone.utc).isoformat()}
+    except Exception as error:
+        return {"error": f"مش قادر أجيب الطقس دلوقتي: {error}"}

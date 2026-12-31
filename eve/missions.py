@@ -209,6 +209,27 @@ class MissionStore:
         rows = self._conn.execute("SELECT key, value FROM profile").fetchall()
         return {row["key"]: row["value"] for row in rows}
 
+    def infer(self) -> list[str]:
+        """Connect what EVE knows into frank observations."""
+        notes = []
+        profile = self.profile()
+        tasks = self.open_tasks()
+        if profile.get("goal") and tasks:
+            notes.append(
+                f"هدفك '{profile['goal']}' وعندك {len(tasks)} مهمة "
+                "مفتوحة؛ رتبهم على الهدف ده.")
+        stats = self.habit_stats()
+        strong = [row["name"] for row in stats if row["streak"] >= 7]
+        if strong:
+            notes.append(
+                "عادات ثابتة بقالها أسبوع+: " + "، ".join(strong)
+                + ". دي قوتك، ابنِ عليها.")
+        if len(tasks) >= 10:
+            notes.append(
+                "مهام مفتوحة كتير؛ بصراحة، قلل أو رتب بالأولوية "
+                "بدل ما تزود.")
+        return notes
+
     # --- D. Habits ------------------------------------------------------
     def log_habit(self, name: str, day: str | None = None) -> dict:
         name = name.strip().lower()

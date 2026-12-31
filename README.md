@@ -3,7 +3,7 @@
 [![tests](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/tests.yml)
 [![guardian](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml/badge.svg)](https://github.com/houseinhelal/EVE-Core1/actions/workflows/guardian.yml)
 
-**EVE-Core v0.14 — a governed digital colony that remembers, adapts,
+**EVE-Core v0.15 — a governed digital colony that remembers, adapts,
 guards its own code, and works for its owner. Zero budget.**
 
 EVE is an experimental persistent digital colony inspired by the siphonophore: specialized **Zooids** coordinate through a typed Neural Bus, shared state, memory, goals, criticism, and governed action.
@@ -87,6 +87,11 @@ v0.14 closes the six gaps: PC chat window, teachable understanding,
 deeper fields, live market data, approval-gated execution,
 always-on daemon with OS voice. See `docs/v0.14-closing-gaps.md`.
 
+v0.15 adds governed self-development: EVE audits herself, proposes
+ranked upgrades, and reports daily with a live world snapshot —
+never merging her own changes without tests and owner approval.
+See `docs/v0.15-evolve.md`.
+
 ## See it work (real transcript, `python -m eve.main --demo`)
 
 ```text
@@ -139,7 +144,7 @@ eve/zooids/     perception, memory, reasoning, critic, action
 eve/environment/ grid world (resources, hazards)
 eve/simulation/ survival mission: world zooids + metrics runner
 eve/guardian/   code guardian mission: checks + governed reports
-docs/           architecture, principles, safety, v0.2-v0.14 mission docs
+docs/           architecture, principles, safety, v0.2-v0.15 mission docs
 tests/          baseline + simulation tests
 data/           runtime SQLite database (ignored)
 ```

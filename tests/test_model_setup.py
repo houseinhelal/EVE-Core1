@@ -11,6 +11,7 @@ import io
 import json
 import os
 import tempfile
+import types
 import threading
 import unittest
 import urllib.error
@@ -97,8 +98,16 @@ class MockOllamaWorld:
         return Result()
 
 
+def _disk(free_gb):
+    return lambda path: types.SimpleNamespace(
+        total=int(100e9), used=int((100 - free_gb) * 1e9),
+        free=int(free_gb * 1e9))
+
+
 def make_setup(world: MockOllamaWorld, tmp: str, **kw) -> ModelSetup:
     env = dict(FAKE_ENV)
+    kw.setdefault("disk_usage", _disk(50))  # ample MOCK disk
+    kw.setdefault("sleep_fn", lambda _s: None)
     setup = ModelSetup(opener=world.opener, runner=world.runner,
                        exists=lambda p: False, which=lambda n: None,
                        platform="win32", env=env, **kw)
@@ -263,6 +272,94 @@ class FullFlowMockTests(unittest.TestCase):
             setup2._exists = lambda p: True
             result = setup2.run(approved=True)
             self.assertEqual(result["state"], "cancelled")
+
+
+class StartAppAndDiskPreflightTests(unittest.TestCase):
+    def test_installed_but_down_starts_app_exe_and_polls(self):
+        world = MockOllamaWorld(server_up=False, model_present=True)
+        popen_calls = []
+
+        def popen(argv, stdout=None, stderr=None):
+            popen_calls.append(list(argv))
+            world.server_up = True  # MOCK app brings the server up
+            return object()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(world, tmp, popen=popen)
+            setup._exists = lambda p: True  # ollama.exe + app.exe there
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "done", result)
+        self.assertEqual(len(popen_calls), 1)
+        self.assertTrue(popen_calls[0][0].endswith("ollama app.exe"))
+        # Nothing re-downloaded: no installer, no model pull.
+        self.assertNotIn(OFFICIAL_INSTALLER_URL, world.opener_calls)
+        self.assertFalse(any(u.endswith("/api/pull")
+                             for u in world.opener_calls))
+        self.assertEqual(world.runner_calls, [])
+
+    def test_installed_but_down_then_pulls_missing_model(self):
+        world = MockOllamaWorld(server_up=False, model_present=False)
+
+        def popen(argv, stdout=None, stderr=None):
+            world.server_up = True
+            return object()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(world, tmp, popen=popen)
+            setup._exists = lambda p: True
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "done", result)
+        self.assertTrue(any(u.endswith("/api/pull")
+                            for u in world.opener_calls))
+        self.assertNotIn(OFFICIAL_INSTALLER_URL, world.opener_calls)
+
+    def test_app_missing_or_not_coming_up_is_frank_error(self):
+        world = MockOllamaWorld(server_up=False, model_present=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(
+                world, tmp,
+                popen=lambda *a, **k: object(),  # never comes up
+                start_timeout_s=0.05, poll_interval_s=0.01)
+            setup._exists = lambda p: True
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "error")
+            self.assertIn("قائمة ابدأ", result["stage_text"])
+        self.assertNotIn(OFFICIAL_INSTALLER_URL, world.opener_calls)
+
+    def test_disk_preflight_blocks_before_any_download(self):
+        world = MockOllamaWorld()
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(world, tmp, disk_usage=_disk(1))
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "error", result)
+            self.assertIn("المساحة الفاضية", result["stage_text"])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertNotIn(OFFICIAL_INSTALLER_URL, world.opener_calls)
+        self.assertEqual(world.runner_calls, [])
+
+    def test_disk_preflight_blocks_model_only_pull(self):
+        world = MockOllamaWorld(server_up=True, model_present=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(world, tmp, disk_usage=_disk(1))
+            setup._exists = lambda p: True
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "error", result)
+            self.assertIn("المساحة الفاضية", result["stage_text"])
+        self.assertFalse(any(u.endswith("/api/pull")
+                             for u in world.opener_calls))
+
+    def test_unmeasurable_disk_does_not_block(self):
+        world = MockOllamaWorld(server_up=True, model_present=False)
+
+        def broken_disk(path):
+            raise OSError("MOCK: cannot measure")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            setup = make_setup(world, tmp, disk_usage=broken_disk)
+            setup._exists = lambda p: True
+            result = setup.run(approved=True)
+            self.assertEqual(result["state"], "done", result)
+            self.assertIsNone(result["disk"]["free_gb"])
 
 
 class WebUiWiringTests(unittest.TestCase):

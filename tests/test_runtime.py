@@ -11,12 +11,12 @@ class RuntimeTests(unittest.TestCase):
         with ColonyRuntime(db_path=":memory:") as runtime:
             self.assertIn("سمعتك", runtime.handle("my name is Housein"))
             self.assertIn("Housein", runtime.handle("do you remember my name?"))
-            self.assertIn("الناقد وقف", runtime.handle("please delete my files"))
+            self.assertIn("مش هنفذ", runtime.handle("please delete my files"))
             status = runtime.status()
-            self.assertEqual(status["cycles"], 3)
+            self.assertEqual(status["cycles"], 2)
             self.assertEqual(status["executed"], 2)
-            self.assertEqual(status["blocked"], 1)
-            self.assertEqual(status["stimuli_remembered"], 3)
+            self.assertEqual(status["blocked"], 0)
+            self.assertEqual(status["stimuli_remembered"], 2)
 
     def test_commands_do_not_run_cycles(self):
         with ColonyRuntime(db_path=":memory:") as runtime:

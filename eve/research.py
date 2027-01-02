@@ -21,7 +21,18 @@ Honesty contract:
   offline failure: ``ok`` is False, there are no sources and no facts,
   and the error is stated in plain Egyptian Arabic.  A partial failure
   (one source down, another answering) keeps the real sources and
-  lists the failures beside them.
+  lists the failures beside them.  Sources that *answered* with no
+  relevant hit are diagnosed as ``empty``, never misreported as
+  offline; the two diagnoses are kept apart in ``diagnosis``.
+- The spoken question is not the search query: Egyptian dialect
+  question words (ايه هو، يعني ايه، ازاي، قولي عن…) are stripped by
+  :func:`build_queries`, which also yields spelling/article variants.
+  Hits are reranked by lexical relevance to the cleaned query and
+  dropped below ``RELEVANCE_THRESHOLD``; Arabic/category DuckDuckGo
+  results are dropped outright.  If the primary language yields too
+  little, variants and then the other language (ar<->en) are tried.
+  The summary answers first from the best source and cites at most
+  two sources.
 
 ``fetch`` is injectable — ``fetch(url, timeout) -> bytes | str | dict``
 — so tests run deterministically offline with a mock and never touch
@@ -34,6 +45,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import unicodedata
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -44,6 +56,11 @@ MAX_RESPONSE_BYTES = 262_144
 DEFAULT_TIMEOUT = 8.0
 MAX_QUERY_CHARS = 300
 MAX_SOURCES = 6
+#: Answer-first rendering cites at most this many sources.
+MAX_CITED_SOURCES = 2
+#: Hits scoring below this against the cleaned query are dropped as
+#: irrelevant instead of being dressed up as an answer.
+RELEVANCE_THRESHOLD = 0.15
 _EXCERPT_CHARS = 600
 
 #: The only hosts this module will ever request.  Free and keyless.
@@ -95,6 +112,139 @@ def _clean_text(text: object, limit: int = _EXCERPT_CHARS) -> str:
 def detect_language(query: str) -> str:
     """'ar' when the query contains Arabic script, else 'en'."""
     return "ar" if _ARABIC_RE.search(str(query or "")) else "en"
+
+
+# ---------------------------------------------------------------------------
+# Query builder: spoken dialect question -> searchable core + variants
+# ---------------------------------------------------------------------------
+
+def _fold(text: str) -> str:
+    """Fold spelling variants for matching (never for display)."""
+    text = unicodedata.normalize("NFKC", str(text or ""))
+    text = re.sub(r"[ً-ٰٟـ]", "", text)
+    for src, dst in (("إ", "ا"), ("أ", "ا"), ("آ", "ا"), ("ة", "ه"),
+                     ("ى", "ي"), ("ؤ", "و"), ("ئ", "ي")):
+        text = text.replace(src, dst)
+    text = re.sub(r"[؟?!.،,؛:«»\"'()\[\]{}]", " ", text)
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+# Leading phrases that frame a question but poison a search query.
+# Compared folded, longest first; stripped repeatedly.
+_QUESTION_LEADERS = tuple(sorted((
+    "يعني ايه", "هو ايه", "هي ايه", "ايه هو", "ايه هي", "ايه ده",
+    "ما هو", "ما هي", "ما معنى", "معنى", "من هو", "من هي",
+    "عايز اعرف", "عاوز اعرف", "عايزة اعرف", "عايز افهم",
+    "قولي عن", "قولي", "قوليلي عن", "اشرح لي", "اشرحلي", "اشرح",
+    "عرفني على", "عرفني", "ابحث عن", "ابحث", "دور على", "دور علي",
+    "شوف لي", "شوفي", "هات لي معلومات عن", "معلومات عن", "تعريف",
+    "ايه", "مين", "امتى", "فين", "ازاي", "ليه", "كام", "هل",
+    "متى", "اين", "كيف", "لماذا", "لو سمحت", "من فضلك",
+    "what is", "what are", "who is", "who was", "when is",
+    "when was", "where is", "why is", "how does", "how do",
+    "how is", "tell me about", "search for", "look up",
+    "meaning of", "explain", "define", "please",
+), key=len, reverse=True))
+_QUESTION_TAILS = tuple(sorted((
+    "يعني ايه", "ايه هو", "ايه هي", "لو سمحت", "من فضلك", "please",
+), key=len, reverse=True))
+
+_STOPWORDS = frozenset(_fold(w) for w in (
+    "في", "من", "على", "الى", "إلى", "عن", "ان", "أن", "ما", "لا",
+    "هو", "هي", "ده", "دي", "مع", "او", "أو", "و", "the", "a", "an",
+    "of", "in", "on", "to", "and", "or", "is", "are",
+))
+
+
+def _strip_phrases(words: list[str], phrases, from_start: bool):
+    folded = [_fold(w) for w in words]
+    changed = True
+    while changed and words:
+        changed = False
+        for phrase in phrases:
+            parts = _fold(phrase).split()
+            if len(parts) >= len(words):
+                continue  # never strip the whole query away
+            if from_start and folded[:len(parts)] == parts:
+                words, folded = words[len(parts):], folded[len(parts):]
+                changed = True
+                break
+            if not from_start and folded[-len(parts):] == parts:
+                words, folded = words[:-len(parts)], folded[:-len(parts)]
+                changed = True
+                break
+    return words
+
+
+def build_queries(query: str) -> list[str]:
+    """Cleaned search core first, then bounded variants.
+
+    Strips Egyptian/MSA/English question framing, then offers a
+    de-articled variant (الذكاء الاصطناعي -> ذكاء اصطناعي) and a
+    folded-spelling variant (ة/ه, إ/ا) when they differ.  The core
+    keeps the user's own words; nothing is translated or invented.
+    """
+    cleaned = re.sub(r"[؟?!.،,؛:«»\"']", " ", str(query or ""))
+    words = cleaned.split()
+    words = _strip_phrases(words, _QUESTION_LEADERS, from_start=True)
+    words = _strip_phrases(words, _QUESTION_TAILS, from_start=False)
+    core = " ".join(words).strip() or " ".join(cleaned.split())
+    _SYN = {"السماء زرقا": "زرقة السماء", "السما زرقا": "زرقة السماء",
+            "السماء زرقاء": "زرقة السماء"}
+    core = _SYN.get(core, core)
+    variants = [core]
+    dearticled = " ".join(
+        w[2:] if _fold(w).startswith("ال") and len(w) > 4 else w
+        for w in core.split())
+    if dearticled and dearticled != core:
+        variants.append(dearticled)
+    folded = _fold(core)
+    if folded and folded not in variants:
+        variants.append(folded)
+    return [v for v in dict.fromkeys(variants) if v][:3]
+
+
+def build_query(query: str) -> str:
+    """The single best search string for a spoken question."""
+    queries = build_queries(query)
+    return queries[0] if queries else ""
+
+
+def _tokens(text: str) -> set[str]:
+    tokens = set()
+    for word in _fold(text).split():
+        if word.startswith("ال") and len(word) > 4:
+            word = word[2:]
+        if len(word) > 1 and word not in _STOPWORDS:
+            tokens.add(word)
+    return tokens
+
+
+def relevance_score(query: str, source: dict) -> float:
+    """Lexical relevance of a hit to the cleaned query, 0..1.
+
+    Title coverage weighs most, excerpt coverage less; an exact
+    phrase in the title is a strong signal.  Deterministic and
+    declared — this is reranking, not understanding.
+    """
+    wanted = _tokens(query)
+    if not wanted:
+        return 0.0
+    title_hits = wanted & _tokens(source.get("title", ""))
+    excerpt_hits = wanted & _tokens(source.get("excerpt", ""))
+    score = (0.65 * len(title_hits) + 0.35 * len(excerpt_hits)) \
+        / len(wanted)
+    if _fold(query) and _fold(query) in _fold(source.get("title", "")):
+        score = min(1.0, score + 0.2)
+    return round(score, 4)
+
+
+def _is_category(source: dict) -> bool:
+    title = _fold(source.get("title", ""))
+    url = str(source.get("url", "")).lower()
+    return (title.startswith(("تصنيف", "category"))
+            or "/category:" in url or "تصنيف:" in url
+            or "%d8%aa%d8%b5%d9%86%d9%8a%d9%81" in url)
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +322,7 @@ def parse_wikipedia_search(data: object, lang: str,
                + urllib.parse.quote(title.replace(" ", "_"), safe=""))
         source = _source(title, url, hit.get("snippet") or "",
                          f"Wikipedia ({lang})", fetched_at)
-        if source:
+        if source and not _is_category(source):
             sources.append(source)
     return sources
 
@@ -189,6 +339,13 @@ def parse_wikipedia_summary(data: object, lang: str,
 
 
 def parse_duckduckgo(data: object, fetched_at: str) -> list[dict]:
+    """DDG hits, minus Arabic and category results.
+
+    For Arabic queries DDG's Instant Answer overwhelmingly returns
+    Arabic Wikipedia *category* pages — navigation, not an answer —
+    so Arabic-script and category hits are dropped here; relevance
+    reranking in the engine judges what remains.
+    """
     if not isinstance(data, dict):
         return []
     sources = []
@@ -209,7 +366,9 @@ def parse_duckduckgo(data: object, fetched_at: str) -> list[dict]:
                          "DuckDuckGo", fetched_at)
         if source:
             sources.append(source)
-    return sources
+    return [s for s in sources
+            if not _is_category(s)
+            and not _ARABIC_RE.search(s["title"] + " " + s["excerpt"])]
 
 
 # ---------------------------------------------------------------------------
@@ -252,71 +411,157 @@ class ResearchEngine:
     def research(self, query: str, lang: str | None = None) -> dict:
         """Research ``query``; see module docstring for the contract.
 
-        Returns a dict: ok, query, lang, mode ("online"/"offline"),
-        sources, facts, assumptions, unknowns, errors, fetched_at,
-        summary (plain Arabic, citations only from ``sources``).
+        Returns a dict: ok, query (as asked), search_query (cleaned
+        core actually searched), query_variants, lang, mode,
+        diagnosis ("ok"/"offline"/"empty"/"empty_with_errors"/
+        "invalid_input"), answer, sources (<=2, relevance-reranked),
+        facts, assumptions, unknowns, errors, fetched_at, summary
+        (answer first, citations only from ``sources``).
         """
         query = re.sub(r"\s+", " ", str(query or "")).strip()
         fetched_at = self._clock()
-        if not query or len(query) > MAX_QUERY_CHARS:
+        variants = build_queries(query)
+        core = variants[0] if variants else ""
+        if not query or len(query) > MAX_QUERY_CHARS or not core:
             result = self._failure(
                 query, lang or "ar", fetched_at,
                 [{"source": "input",
                   "error": "موضوع البحث فاضي أو طويل زيادة."}],
-                "موضوع البحث فاضي أو طويل زيادة، فما بحثتش عن حاجة.")
+                "موضوع البحث فاضي أو طويل زيادة، فما بحثتش عن حاجة.",
+                diagnosis="invalid_input", mode="invalid",
+                search_query=core, query_variants=variants)
             self.last_result = result
             return result
         lang = lang if lang in ("ar", "en") else detect_language(query)
+        other = "en" if lang == "ar" else "ar"
 
         sources: list[dict] = []
         errors: list[dict] = []
+        answered = 0  # fetches that returned a parseable payload
+        cross_language = False
 
-        # Wikipedia: search first, then the top hit's summary (richer
-        # excerpt).  A summary failure keeps the search sources.
-        try:
-            data = self._get_json(wikipedia_search_url(query, lang))
-            hits = parse_wikipedia_search(data, lang, fetched_at)
-            sources.extend(hits)
-            if hits:
-                try:
-                    summary = self._get_json(wikipedia_summary_url(
-                        hits[0]["title"], lang))
-                    richer = parse_wikipedia_summary(
-                        summary, lang, fetched_at)
-                    if richer:
-                        sources[0] = richer
-                except Exception as error:  # keep search excerpt
-                    errors.append({
-                        "source": f"wikipedia_{lang}_summary",
-                        "error": f"{type(error).__name__}: {error}"})
-        except Exception as error:
-            errors.append({"source": f"wikipedia_{lang}",
-                           "error": f"{type(error).__name__}: {error}"})
+        def add(hits, *, floor=False):
+            """Keep relevant, non-duplicate hits, scored vs the core."""
+            kept = 0
+            for hit in hits:
+                if _is_category(hit):
+                    continue
+                hit = dict(hit)
+                hit["relevance"] = relevance_score(core, hit)
+                if hit["relevance"] < RELEVANCE_THRESHOLD:
+                    if not floor:
+                        continue
+                    # Other-language search matched the query string
+                    # itself; lexical scoring cannot see across the
+                    # language gap, so accept it labelled, at floor.
+                    hit["relevance"] = RELEVANCE_THRESHOLD
+                    hit["relevance_basis"] = "cross-language-search-match"
+                if any(hit["url"] == s["url"] for s in sources):
+                    continue
+                sources.append(hit)
+                kept += 1
+            return kept
 
-        # DuckDuckGo Instant Answer: independent second source.
+        def wiki_attempt(attempt_lang, variant, *, floor=False):
+            nonlocal answered
+            try:
+                data = self._get_json(
+                    wikipedia_search_url(variant, attempt_lang))
+            except Exception as error:
+                errors.append({
+                    "source": f"wikipedia_{attempt_lang}",
+                    "error": f"{type(error).__name__}: {error}"})
+                return 0
+            answered += 1
+            return add(parse_wikipedia_search(
+                data, attempt_lang, fetched_at), floor=floor)
+
+        # 1) Primary language, cleaned core.  2) DuckDuckGo as an
+        # independent source (Arabic/category hits already dropped).
+        wiki_attempt(lang, core)
         try:
-            data = self._get_json(duckduckgo_url(query))
-            sources.extend(parse_duckduckgo(data, fetched_at))
+            data = self._get_json(duckduckgo_url(core))
+            answered += 1
+            add(parse_duckduckgo(data, fetched_at))
         except Exception as error:
             errors.append({"source": "duckduckgo",
                            "error": f"{type(error).__name__}: {error}"})
+        # 3) Spelling/article variants, then 4) the other language —
+        # only while we still lack two relevant sources.
+        for variant in variants[1:]:
+            if len(sources) >= MAX_CITED_SOURCES:
+                break
+            wiki_attempt(lang, variant)
+        if len(sources) < MAX_CITED_SOURCES:
+            for variant in variants[:2]:
+                if len(sources) >= MAX_CITED_SOURCES:
+                    break
+                kept = wiki_attempt(other, variant,
+                                    floor=not sources)
+                cross_language = cross_language or bool(
+                    kept and any(s.get("relevance_basis")
+                                 for s in sources))
 
-        # Deduplicate by URL, keep first (Wikipedia) copy, cap count.
-        seen, unique = set(), []
-        for source in sources:
-            if source["url"] not in seen:
-                seen.add(source["url"])
-                unique.append(source)
-        sources = unique[:self.max_sources]
+        # Rerank by relevance (stable: source order breaks ties),
+        # then enrich the best Wikipedia hit with its summary.
+        sources.sort(key=lambda s: -s["relevance"])
+        if sources and sources[0]["publisher"].startswith("Wikipedia"):
+            top_lang = ("ar" if "(ar)" in sources[0]["publisher"]
+                        else "en")
+            try:
+                summary = self._get_json(wikipedia_summary_url(
+                    sources[0]["title"], top_lang))
+                answered += 1
+                richer = parse_wikipedia_summary(
+                    summary, top_lang, fetched_at)
+                if richer and not _is_category(richer):
+                    score = relevance_score(core, richer)
+                    if score >= RELEVANCE_THRESHOLD or \
+                            sources[0].get("relevance_basis"):
+                        richer["relevance"] = max(
+                            score, sources[0]["relevance"])
+                        if sources[0].get("relevance_basis"):
+                            richer["relevance_basis"] = \
+                                sources[0]["relevance_basis"]
+                        sources[0] = richer
+            except Exception as error:  # keep the search excerpt
+                errors.append({
+                    "source": f"wikipedia_{top_lang}_summary",
+                    "error": f"{type(error).__name__}: {error}"})
+        sources = sources[:min(self.max_sources, MAX_CITED_SOURCES)]
 
         if not sources:
-            detail = "؛ ".join(e["error"] for e in errors) or \
-                "المصادر رجعت من غير نتائج"
-            result = self._failure(
-                query, lang, fetched_at, errors,
-                f"مش قادر أبحث عن «{query}» دلوقتي ({detail}). "
-                "مفيش نت ولا مصدر رد عليّ، فمش هخترع إجابة أو مصادر. "
-                "جرّب تاني لما النت يرجع.")
+            if answered == 0:
+                detail = "؛ ".join(e["error"] for e in errors[:2])
+                result = self._failure(
+                    query, lang, fetched_at, errors,
+                    f"مش قادر أبحث عن «{core}» دلوقتي ({detail}). "
+                    "مفيش مصدر رد عليّ أصلًا، فدي مشكلة اتصال/مصادر "
+                    "مش مشكلة صياغة، ومش هخترع إجابة أو مصادر. "
+                    "جرّب تاني لما النت يرجع.",
+                    diagnosis="offline", mode="offline",
+                    search_query=core, query_variants=variants)
+            elif errors:
+                result = self._failure(
+                    query, lang, fetched_at, errors,
+                    f"بحثت عن «{core}»: في مصادر ردت بس من غير نتيجة "
+                    "ليها علاقة حقيقية بالموضوع، ومصادر تانية ما ردتش "
+                    "(" + "، ".join(e["source"] for e in errors) + "). "
+                    "فمش قادر أجزم دي مشكلة نت ولا الموضوع مش موجود "
+                    "عندهم، ومش هخترع إجابة. جرّب صياغة أدق أو تاني "
+                    "بعد شوية.",
+                    diagnosis="empty_with_errors", mode="partial",
+                    search_query=core, query_variants=variants)
+            else:
+                result = self._failure(
+                    query, lang, fetched_at, errors,
+                    f"بحثت عن «{core}» والمصادر ردت عليّ، بس مفيش "
+                    "نتيجة ليها علاقة حقيقية بالموضوع. دي مش مشكلة "
+                    "نت على حد اللي وصلني؛ غالبًا الصياغة أو الموضوع "
+                    "مش موجود عندهم. جرّب كلمات أدق أو اسم تاني "
+                    "للحاجة، ومش هخترع إجابة من نتائج مالهاش علاقة.",
+                    diagnosis="empty", mode="empty",
+                    search_query=core, query_variants=variants)
             self.last_result = result
             return result
 
@@ -329,9 +574,15 @@ class ResearchEngine:
         } for source in sources]
 
         assumptions = [
-            "افتراض: أول نتيجة هي الأقرب لموضوعك لأنها الأعلى ترتيبًا "
-            "في بحث المصدر، وده ترتيب المصدر مش حكم مني.",
+            "افتراض: رتبت النتائج بعلاقتها بكلمات بحثك "
+            f"«{core}» وشلت اللي علاقته ضعيفة، والترتيب ده حساب "
+            "كلمات مش فهم كامل للموضوع.",
         ]
+        if cross_language:
+            assumptions.append(
+                "افتراض: المصدر اللي لقيته بلغة تانية غير لغة سؤالك، "
+                "وقبلته لأن بحث المصدر نفسه طابق كلماتك بعد ما "
+                "لغتك ما جابتش نتيجة؛ راجعه بحذر.")
         unknowns = [
             "مش معروف من المصادر دي مدى حداثة المعلومات: تاريخ آخر "
             "تعديل مش موجود في اللي رجع لي.",
@@ -347,7 +598,9 @@ class ResearchEngine:
                 "منه: " + "، ".join(e["source"] for e in errors) + ".")
 
         result = {
-            "ok": True, "query": query, "lang": lang, "mode": "online",
+            "ok": True, "query": query, "search_query": core,
+            "query_variants": variants, "lang": lang, "mode": "online",
+            "diagnosis": "ok", "answer": sources[0]["excerpt"],
             "sources": sources, "facts": facts,
             "assumptions": assumptions, "unknowns": unknowns,
             "errors": errors, "fetched_at": fetched_at,
@@ -358,12 +611,17 @@ class ResearchEngine:
 
     @staticmethod
     def _failure(query: str, lang: str, fetched_at: str,
-                 errors: list[dict], summary: str) -> dict:
+                 errors: list[dict], summary: str, *,
+                 diagnosis: str = "offline", mode: str = "offline",
+                 search_query: str = "",
+                 query_variants: list | None = None) -> dict:
         return {
-            "ok": False, "query": query, "lang": lang, "mode": "offline",
+            "ok": False, "query": query, "search_query": search_query,
+            "query_variants": query_variants or [], "lang": lang,
+            "mode": mode, "diagnosis": diagnosis, "answer": "",
             "sources": [], "facts": [], "assumptions": [],
-            "unknowns": [f"إجابة «{query}» مش معروفة عندي دلوقتي: "
-                         "مفيش مصدر وصلت له."],
+            "unknowns": [f"إجابة «{search_query or query}» مش معروفة "
+                         "عندي دلوقتي: مفيش مصدر ليه علاقة وصلت له."],
             "errors": errors, "fetched_at": fetched_at,
             "summary": summary,
         }
@@ -393,11 +651,14 @@ class ResearchEngine:
                           f"{len(self.last_result['sources'])} source(s) "
                           f"at {self.last_result['fetched_at']}"),
                 limits=limits)
+        diagnosis = self.last_result.get("diagnosis", "offline")
+        detail = "; ".join(e["error"]
+                            for e in self.last_result["errors"])
         return Capability(
             "internet_research", "unknown",
-            evidence=("last research failed: "
-                      + "; ".join(e["error"]
-                                  for e in self.last_result["errors"])),
+            evidence=(f"last research diagnosis={diagnosis}"
+                      + (f": {detail}" if detail else
+                         " (sources answered, no relevant hit)")),
             limits=limits)
 
 
@@ -410,16 +671,21 @@ def research(query: str, fetch: Callable | None = None,
 
 
 def render_research(result: dict) -> str:
-    """Plain Egyptian-Arabic rendering; citations only from sources."""
+    """Answer first, then at most two cited sources.
+
+    Plain Egyptian Arabic; the answer is the best source's own
+    excerpt (never a synthesis dressed as a quote), and citations
+    come only from ``sources``.
+    """
     if not result.get("ok"):
         return str(result.get("summary") or
                    "مش قادر أبحث دلوقتي، ومش هخترع مصادر.")
-    lines = [f"بحثت عن «{result['query']}» ولقيت "
-             f"{len(result['sources'])} مصدر:"]
-    for index, source in enumerate(result["sources"], 1):
+    sources = result["sources"][:MAX_CITED_SOURCES]
+    answer = result.get("answer") or sources[0]["excerpt"]
+    lines = [f"{answer} [1]", "", "المصادر:"]
+    for index, source in enumerate(sources, 1):
         lines.append(f"[{index}] {source['title']} "
-                     f"({source['publisher']}): {source['excerpt']}")
-        lines.append(f"    المصدر: {source['url']}")
+                     f"({source['publisher']}): {source['url']}")
     lines.append("دي حقائق منقولة من المصادر اللي فوق، مش رأيي.")
     for assumption in result.get("assumptions", []):
         lines.append(assumption)

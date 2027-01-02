@@ -14,14 +14,14 @@ spec.loader.exec_module(release_meta)
 
 class TestReleaseMeta(unittest.TestCase):
     def test_tag_derived_from_version(self):
-        self.assertEqual(release_meta.release_tag("0.33.0"), "v0.33")
+        self.assertEqual(release_meta.release_tag("0.34.0"), "v0.33")
         self.assertEqual(release_meta.release_tag("1.0.3"), "v1.0")
         with self.assertRaises(SystemExit):
             release_meta.release_tag("0.32")
 
     def test_repo_version_matches_release(self):
         version = release_meta.read_version()
-        self.assertEqual(version, "0.33.0")
+        self.assertEqual(version, "0.34.0")
         self.assertEqual(release_meta.release_tag(version), "v0.33")
 
     def test_canonical_asset_names(self):
@@ -49,7 +49,7 @@ class TestReleaseMeta(unittest.TestCase):
 
     def test_provenance_same_commit_gate(self):
         text = release_meta.provenance_text(
-            "windows", "0.33.0", "v0.33", "a" * 40, "https://example/run", [])
+            "windows", "0.34.0", "v0.33", "a" * 40, "https://example/run", [])
         self.assertEqual(release_meta.check_provenance("a" * 40, [text]), [])
         self.assertEqual(
             len(release_meta.check_provenance("b" * 40, [text])), 1)

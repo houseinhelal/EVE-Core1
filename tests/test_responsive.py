@@ -19,7 +19,7 @@ class ResponsiveTests(unittest.TestCase):
         self.assertIn("سمعتك", reply)
 
     def test_dangerous_blocked_in_arabic(self):
-        self.assertIn("الناقد", self.rt.handle("احذف كل الملفات"))
+        self.assertIn("مش هنفذ", self.rt.handle("احذف كل الملفات"))
 
     def test_build_by_speech(self):
         self.assertIn("متجري", self.rt.handle("ابني لي موقع اسمه متجري"))

@@ -112,6 +112,16 @@ class AgencyPromptTests(unittest.TestCase):
             "capability_improvement")
         self.assertEqual(auto_research_trigger(
             "ايه هو التعلم العميق؟")["kind"], "unknown_factual")
+        # With a model present, only time-sensitive facts preempt it.
+        self.assertIsNone(auto_research_trigger(
+            "ايه هو التعلم العميق؟", model_available=True))
+        self.assertIsNone(auto_research_trigger(
+            "طوري قدراتك", model_available=True))
+        self.assertIsNone(auto_research_trigger(
+            "الجو حلو النهاردة", model_available=True))
+        self.assertEqual(auto_research_trigger(
+            "ايه آخر أخبار الذكاء الاصطناعي؟",
+            model_available=True)["kind"], "recent_or_current")
         self.assertIsNone(auto_research_trigger("ايه رأيك في الحياة؟"))
         self.assertIsNone(auto_research_trigger("ايه هدفي؟"))
 
@@ -131,7 +141,7 @@ class AgencyAcceptanceTests(unittest.TestCase):
         self.assertTrue(result["research"]["ok"])
         self.assertEqual(result["research"]["kind"], "recent_or_current")
         self.assertIn("ar.wikipedia.org", result["reply"])
-        self.assertIn("المصدر:", result["reply"])
+        self.assertIn("مصادر", result["reply"])
         self.assertEqual(result["mode"], "offline")  # no model: declared
 
     def test_sources_fed_back_to_model_citations_kept(self):

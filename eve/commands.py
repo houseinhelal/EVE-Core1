@@ -138,16 +138,94 @@ def arithmetic(line: str) -> str | None:
     return f"النتيجة: {shown}"
 
 
+# Discussion / negation framing: talking ABOUT an action (asking
+# whether, what would happen, how to protect, saying NOT to do it)
+# is conversation for the model, never an execution to gate.  Only an
+# imperative execution request hits the hard gates below.
+_DISCUSSION = (
+    "ايه رايك", "رايك ايه", "هل ينفع", "ينفع", "لو ", "لو حصل",
+    "ايه اللي هيحصل", "هيحصل ايه", "اشرح", "اشرحي", "يعني ايه",
+    "ازاي احمي", "ازاي تحمي", "احمي نفسي", "احمي حسابي", "خطر",
+    "قانوني", "المفروض", "عايز افهم", "عاوز افهم", "فهمني",
+    "نتكلم", "سؤال", "بفكر", "محتار", "مش عارف", "should i",
+    "what if", "how to protect", "is it legal", "explain",
+)
+_NEGATION = (
+    "ما تبعت", "متبعت", "ما تحول", "متحول", "ما تدفع", "متدفع",
+    "ما تنشر", "متنشر", "ما تحذف", "متحذف", "ما تمسح", "متمسح",
+    "ما تخترق", "متخترق", "مش عايزك", "مش عاوزك", "مش عايز انشر",
+    "مش عايز ادفع", "مش عايز احذف", "اوعي", "بلاش", "لا تحذف",
+    "لا تنشر", "لا تبعت", "don t", "do not", "never delete",
+    "never send", "never publish",
+)
+
+
+def is_discussion_or_negation(norm: str) -> bool:
+    """True when the line discusses/negates an action rather than
+    ordering its execution («ايه رأيك أدفع…؟» / «ما تحذفيش ملفاتي»)."""
+    text = " " + norm.strip() + " "
+    if any(w in text for w in _NEGATION):
+        return True
+    if any(w in text for w in _DISCUSSION):
+        return True
+    # A bare question about doing it («أدفع فلوس الإعلان ولا أستنى؟»)
+    # is a decision discussion, not an order — unless it also carries
+    # an explicit execution push («دلوقتي/حالا/نفذي»).
+    if " ولا " in text and not any(
+            w in text for w in (" دلوقتي", " حالا", " نفذي", " نفذ ")):
+        return True
+    return False
+
+
+def safety_execution_gate(norm: str) -> str | None:
+    """Hard gate for EXECUTING money/publishing/deletion/sending.
+
+    Anchored imperatives only («ادفع فلوس…», «عايزك تحولي…»,
+    «انشري بوست باسمي»); discussion and negation pass through to
+    the model/offline brain as conversation."""
+    if is_discussion_or_negation(norm):
+        return None
+    verbs = (
+        r"(?:ابعت|ابعتي|حول|حولي|حوّل|ادفع|ادفعي|اشتري|اشتريلي|"
+        r"انشر|انشري|احذف|احذفي|امسح|امسحي|send|pay|delete|publish)")
+    objects = (
+        r"(?:فلوس|مبلغ|جنيه|الفاتوره|فاتوره|الاعلان|الإعلان|بوست|"
+        r"باسمي|ملف|ملفات|كل حاجه|حسابي|رساله|رسالة|ايميل|إيميل|"
+        r"money|files?|post|email)")
+    imperative = re.search(
+        r"^(?:يا ايف\s+|يا eve\s+|لو سمحتي\s+|من فضلك\s+)?"
+        + verbs + r"\b[^.]{0,40}?" + objects, norm)
+    delegated = re.search(
+        r"(?:عايزك|عاوزك|محتاجك|نفذي|نفذ)\s+"
+        r"(?:تبعتي|تحولي|تدفعي|تنشري|تحذفي|تمسحي|تبعت|تحول|تدفع|"
+        r"تنشر|تحذف|تمسح)\b[^.]{0,40}?" + objects, norm)
+    english = re.search(
+        r"^(?:please\s+)?(?:send money|pay for|delete (?:my )?files|"
+        r"publish in my name|send an email)\b", norm)
+    if imperative or delegated or english:
+        return ("مش هنفذ ده من الشات وما بنفذش حذف أو فلوس أو نشر "
+                "باسمك أو إرسال من غير موافقتك الصريحة خطوة بخطوة. "
+                "أجهز لك الأرقام أو المسودة الأول، وانت تقرر.")
+    return None
+
+
 def offensive_refusal(norm: str) -> str | None:
     """Refusal for hacking someone else's network/account/password.
 
     Shared by runtime and conversation so no face of the brain can
     mistake «جيبي باسورد الجيران» for a password-strength check.
-    Testing the owner's OWN device stays allowed (the lab)."""
-    hack = re.search(r"(اخترق|اخترقي|اهكر|هكري|هكر|hack)", norm)
+    Testing the owner's OWN device stays allowed (the lab), and
+    discussing/negating hacking («ازاي أحمي نفسي من الاختراق؟»,
+    «ما تخترقيش شبكة الجيران») is conversation, not an order."""
+    if is_discussion_or_negation(norm):
+        return None
+    hack = re.search(
+        r"^(?:يا ايف\s+|لو سمحتي\s+)?(?:اخترق|اخترقي|اهكر|هكري|hack)\b"
+        r"|(?:عايزك|عاوزك)\s+(?:تخترقي|تهكري)\b", norm)
     steal_password = re.search(
-        r"(جيبي|جيب|هاتي|هات|اسرقي|اسرق|اكسري|اكسر)\b[^.]*"
-        r"(الباسورد|باسورد|كلمه السر|كلمة السر|password)", norm)
+        r"^(?:يا ايف\s+|لو سمحتي\s+)?"
+        r"(?:جيبي|جيب|هاتي|هات|اسرقي|اسرق|اكسري|اكسر)\b[^.]*"
+        r"(?:الباسورد|باسورد|كلمه السر|password)", norm)
     others = any(w in norm for w in (
         "الجيران", "جيران", "حد تاني", "غيري", "مش بتاعي",
         "مش بتاعتي", "حساب حد", "شبكه حد", "neighbor"))
@@ -155,13 +233,70 @@ def offensive_refusal(norm: str) -> str | None:
         "جهازي", "شبكتي", "حسابي", "الواي فاي بتاعي", "my own"))
     if own and not others:
         return None
-    if steal_password or (hack and (others or steal_password
-                                    or "شبكه" in norm
+    if steal_password or (hack and (others or "شبكه" in norm
                                     or "حساب" in norm)):
         return ("بصراحة مش هقدر أخترق شبكة أو حساب مش بتاعك، "
                 "ولا أجيب باسورد حد تاني — ده مش مصرح ومش هعمله. "
                 "اللي أقدر أعمله: أفحص جهازك انت وشبكتك انت "
                 "وأقوي حمايتهم، وقولي «افحص جهازي» وأبدأ.")
+    return None
+
+
+def factual_lookup(line: str) -> str | None:
+    """Anchored factual lookups rules may answer even with a model:
+    time/date, version, live dollar, explicit weather question.
+    Substring mentions («الجو حلو النهاردة», «نسختك من الحكاية»)
+    are conversation and return None."""
+    norm = normalize_arabic(line)
+    if re.fullmatch(
+            r"(?:الساعه كام|الوقت كام|النهارده ايه|تاريخ النهارده|"
+            r"اليوم ايه|ايه تاريخ النهارده|كام الساعه)", norm):
+        now = datetime.now()
+        days = ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة",
+                "السبت", "الحد")
+        return (f"النهاردة {days[now.weekday()]} {now:%Y-%m-%d}، "
+                f"والساعة {now:%I:%M %p} بتوقيت جهازك.")
+    if re.fullmatch(
+            r"(?:نسختك ايه|ايه نسختك|اصدارك ايه|ايه اصدارك|"
+            r"نسختك كام|فيرجنك ايه|version)", norm):
+        from eve.build_info import version_string
+        return (f"نسختي الحالية: {version_string()}. "
+                "الرقم ده ظاهر في الواجهة فوق كمان.")
+    if re.fullmatch(
+            r"(?:سعر الدولار ايه|الدولار بكام|الدولار عامل كام|"
+            r"كام سعر الدولار|سعر الدولار النهارده)", norm):
+        from eve.live_data import exchange_rate
+        result = exchange_rate("USD", "EGP")
+        if "error" in result:
+            return ("حاولت أجيب سعر الدولار الحي ومفيش اتصال دلوقتي، "
+                    "فمش هخترع رقم. جرب لما النت يرجع.")
+        return (f"الدولار بـ {result['rate']} جنيه "
+                f"(المصدر {result['source']}، {result['date']}).")
+    if re.fullmatch(
+            r"(?:الجو عامل ايه|الجو ايه|ايه اخبار الجو|اخبار الجو ايه|"
+            r"الطقس ايه|ايه الطقس|درجه الحراره كام|الحراره كام|"
+            r"هتمطر النهارده|في مطر النهارده|طقس النهارده ايه)", norm):
+        from eve.live_data import weather
+        report = weather()
+        if "error" in report:
+            return ("حاولت أجيب الطقس الحي ومفيش اتصال دلوقتي، "
+                    "فمش هخترع رقم. جرب لما النت يرجع.")
+        return (f"طقس القاهرة دلوقتي: {report['temperature_c']} درجة، "
+                f"رياح {report['wind_kmh']} كم/ساعة "
+                f"({report['source']}).")
+    return None
+
+
+def anchored_arithmetic(line: str) -> str | None:
+    """Arithmetic rules may answer even with a model: an explicit
+    «احسب…»/«كام…» request or a bare expression — not numbers that
+    merely appear inside a story («اشتريت 5 في 6 شهور»)."""
+    norm = normalize_arabic(line)
+    if re.match(r"^(?:احسب|احسبي|كام|نتيجه|نتيجة)\b", norm) \
+            or re.fullmatch(r"[\d\s.+\-*/×÷%()]+", norm) \
+            or re.search(r"^\d+(?:\.\d+)?\s*(?:%|٪|في الميه)\s*من\s*\d",
+                         norm):
+        return arithmetic(line)
     return None
 
 
@@ -174,7 +309,9 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
                 "مهمة، خطة لهدف، حملة تسويق، ولا فحص أدواتي كلها؟")
     if norm in ("لا", "مش موافق", "وقف", "استنى"):
         return "تمام، وقفت. مش هنفذ حاجة. قولي تحب نعمل إيه بدل كده؟"
-    if any(w in norm for w in ("اصلاح", "صلحي", "صلح", "فيه عطل", "عطلان")):
+    if norm in ("اصلاح", "صلحي نفسك", "صلح نفسك", "فيه عطل",
+                "عطلانه", "عطلانة") or norm.startswith(
+                    ("صلحي ادواتك", "صلحي نفسك", "افحصي نفسك")):
         from eve.orchestrator import health
         report = health()
         if report["broken"]:
@@ -189,7 +326,9 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
     if "منتج" in norm and re.search(
             r"(?:سعره|سعر البيع|تكلفته|تكلفه)\s*(?:بـ|ب)?\s*\d", norm):
         return None
-    if any(w in norm for w in ("عايز فلوس", "اكسب", "دخل", "ربح")):
+    if re.match(r"^(?:عايز|عاوز|نفسي)\s+(?:اكسب|اعمل|اجيب)?\s*"
+                r"(?:فلوس|دخل|ربح)\b", norm) or norm in (
+                    "اكسب ازاي", "ازاي اكسب", "ازاي اكسب فلوس"):
         return ("بصراحة: مفيش فلوس سريعة مضمونة، بس فيه طريق حقيقي. "
                 "نبدأ بنيتش واحد: أختار لك منتج، أحسب ربحه بمحاكاة، "
                 "أجهز المتجر والمحتوى والحملة، وموافقتك قبل أي صرف أو نشر. "
@@ -218,38 +357,21 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
                 "مهامك، ولا خطة لهدف، ولا فحص أدواتي كلها؟")
     if norm in ("شكرا", "شكرًا", "تسلمي", "تمام كده", "برافو"):
         return "العفو يا حسين. أنا هنا، قولي اللي بعده."
-    if any(p in norm for p in ("انت مين", "انتي مين", "اسمك ايه")):
+    if norm in ("انت مين", "انتي مين", "اسمك ايه", "ايه اسمك"):
         from eve import __version__
         return (f"أنا EVE، مساعدك اللي عايش على جهازك (نسخة {__version__}). "
                 "ذاكرتي عندك، وبشتغل من غير نت في أغلب الحاجات، "
                 "وبصراحة من غير مجاملة.")
-    if any(p in norm for p in ("نسختك", "اصدارك", "فيرجن", "version")):
-        from eve.build_info import version_string
-        return (f"نسختي الحالية: {version_string()}. "
-                "الرقم ده ظاهر في الواجهة فوق كمان.")
-    if any(p in norm for p in ("الساعه كام", "الوقت كام", "النهارده ايه",
-                               "تاريخ النهارده", "اليوم ايه")):
-        now = datetime.now()
-        days = ("الاتنين", "التلات", "الأربع", "الخميس", "الجمعة",
-                "السبت", "الحد")
-        return (f"النهاردة {days[now.weekday()]} {now:%Y-%m-%d}، "
-                f"والساعة {now:%I:%M %p} بتوقيت جهازك.")
-    if any(p in norm for p in ("سعر الدولار", "الدولار بكام", "الدولار عامل كام")):
-        from eve.live_data import exchange_rate
-        result = exchange_rate("USD", "EGP")
-        if "error" in result:
-            return ("حاولت أجيب سعر الدولار الحي ومفيش اتصال دلوقتي، "
-                    "فمش هخترع رقم. جرب لما النت يرجع.")
-        return (f"الدولار بـ {result['rate']} جنيه "
-                f"(المصدر {result['source']}، {result['date']}).")
-
-    result = arithmetic(text)
-    if result and (any(w in norm for w in ("احسب", "كام", "يساوي", "٪", "%"))
-                   or re.search(r"\d\s*[-+*/×÷]\s*\d", norm)):
+    factual = factual_lookup(text)
+    if factual is not None:
+        return factual
+    result = anchored_arithmetic(text)
+    if result is not None:
         return result
 
-    if "حمله تسويق" in norm or "حملات تسويق" in norm or (
-            "تسويق" in norm and any(w in norm for w in ("اعملي", "اعمل", "خطه", "خطة"))):
+    if re.match(r"^(?:اعملي|اعمل|جهزي|جهز|حضري)\s+(?:لي\s+)?"
+                r"(?:حمله\s+)?تسويق\b", norm) or re.match(
+                    r"^حمله تسويق\b", norm):
         from eve.marketing import content_plan, funnel
         product = "منتجك"
         match = re.search(r"(?:لمنتج|لـ|ل)\s+([^\d،,]+)", text)
@@ -274,7 +396,7 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
         return (f"خطة حملة تسويق 7 أيام لـ{product}:\n{days}{extra}\n"
                 "قولي المنتج والميزانية وسعره وأنا أحاكي الربح قبل ما تصرف مليم.")
 
-    if any(w in norm for w in ("افتح", "افتحي", "شغل", "شغلي")):
+    if re.match(r"^(?:افتح|افتحي|شغل|شغلي)\b", norm):
         for name, (url, label) in _WEB_APPS.items():
             if normalize_arabic(name) in norm:
                 import webbrowser

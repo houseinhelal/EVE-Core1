@@ -124,7 +124,8 @@ class ColonyRuntime:
         r"(?:احسبي?|فكرني|فكريني|ذكريني|متنسيش|ترجمي?|مهامي|عاداتي|"
         r"ملخص|شغلي|افتحي|سجلي|سجل)")
 
-    def _compound_reply(self, line: str) -> str | None:
+    def _compound_reply(self, line: str,
+                        model_on: bool = False) -> str | None:
         """Split «X و<verb> Y» and do BOTH halves, in order.
 
         Each half re-enters _handle, so every gate (Critic, money,
@@ -136,6 +137,9 @@ class ColonyRuntime:
             if p.strip(" ،,")]
         if len(parts) < 2:
             return None
+        if model_on and not all(
+                self._is_anchored_command(part) for part in parts):
+            return None  # general compound talk is the model's turn
         replies = [self._handle(part) for part in parts]
         replies = [r for r in replies if r]
         return "\n".join(replies) if replies else None
@@ -175,7 +179,8 @@ class ColonyRuntime:
         "gui": ("واجهه الكمبيوتر", "الواجهه"),
     }
 
-    def _context_reply(self, line: str, norm: str) -> str | None:
+    def _context_reply(self, line: str, norm: str,
+                       model_on: bool = False) -> str | None:
         """Follow-ups that only make sense with conversation context."""
         import re
 
@@ -186,6 +191,8 @@ class ColonyRuntime:
             if self._last_goal:
                 goal, self._last_goal = self._last_goal, ""
                 return execute_plan(goal, runtime=self)
+            if model_on:
+                return None  # the model continues from context
             if self._last_topic:
                 return (f"آخر موضوع كنا فيه: {self._last_topic}. "
                         "قولي عايز تكمل فيه ازاي، أو افتح موضوع جديد.")
@@ -227,82 +234,70 @@ class ColonyRuntime:
             shown = int(value) if float(value).is_integer() else round(value, 4)
             return f"كانت {old:g}، بقت النتيجة: {shown}"
         if norm in ("ليه", "ازاي يعني", "وضحي اكتر", "وضح اكتر",
-                    "اديني مثال", "مثال") and self._last_tool:
+                    "اديني مثال", "مثال") and self._last_tool \
+                and not model_on:
             return (f"آخر أداة اشتغلت: {TOOLS[self._last_tool]}. "
                     f"وآخر موضوع: {self._last_topic}. "
                     "قولي الجزء اللي عايز أوضحه وأنا أشرحه بمثال من أرقامك.")
         return None
 
-    def _handle(self, text: str) -> str:
-        line = text.strip()
-        if not line:
-            return ""
-        if line.startswith("/"):
-            return self._command(line)
+    @staticmethod
+    def _is_anchored_command(line: str) -> bool:
+        """Anchored state/arithmetic/factual command predicate."""
         import re
 
-        from eve.commands import handle_command, normalize_arabic
+        from eve.commands import normalize_arabic
+        from eve.understand import parse_intent
 
         norm = normalize_arabic(line)
-        context = self._context_reply(line, norm)
-        if context is not None:
-            return context
-        compound = self._compound_reply(line)
-        if compound is not None:
-            return compound
-        offensive = self._offensive_gate(norm)
-        if offensive is not None:
-            return offensive
-        # Self-check: exercise every tool, name the broken ones.
-        if any(p in norm for p in (
-                "افحصي كل الادوات", "افحص كل الادوات", "فحص ذاتي شامل",
-                "شيكي علي نفسك", "شيك علي نفسك", "جربي كل الادوات",
-                "كل الادوات شغاله", "افحصي ادواتك")):
+        if re.match(r"^(?:احسب|احسبي|كام)\b", norm):
+            return True
+        intent = parse_intent(line)
+        return bool(intent and intent.kind in (
+            "task", "tasks", "habit", "habits", "summary", "learn"))
+
+    def _anchored_reply(self, line: str, norm: str,
+                        model_on: bool) -> str | None:
+        """Rules that may preempt the model: anchored state commands
+        (tasks/reminders/habits/summary), arithmetic, factual
+        lookups, and explicit execution commands (open/write/scan/
+        self-check).  Everything substring-y is excluded."""
+        import re
+
+        from eve.commands import (anchored_arithmetic, factual_lookup,
+                                  handle_command)
+
+        factual = factual_lookup(line)
+        if factual is not None:
+            return factual
+        arithmetic = anchored_arithmetic(line)
+        if arithmetic is not None:
+            return arithmetic
+        # Explicit self-check / model status (factual, anchored).
+        if re.match(r"^(?:افحصي كل الادوات|افحص كل الادوات|"
+                    r"فحص ذاتي شامل|شيكي علي نفسك|شيك علي نفسك|"
+                    r"جربي كل الادوات|افحصي ادواتك)\b", norm):
             from eve.orchestrator import render_self_check
             return render_self_check(self.self_check())
-        # Optional local model status, frankly.
-        if any(p in norm for p in ("النموذج المحلي", "اولاما", "ollama")):
+        if re.fullmatch(r"(?:النموذج المحلي|اولاما|ollama)"
+                        r"(?:\s+(?:شغال|ايه|عامل ايه))?", norm):
             from eve.orchestrator import ollama_status
             status = ollama_status()
             self._ollama_status = status
             if status["available"]:
                 return (f"النموذج المحلي شغال: {status['model']} على جهازك، "
-                        "من غير نت ومن غير ما أنزل حاجة. "
-                        "بستخدمه لما سؤالك يحتاج فهم أعمق من قواعدي.")
+                        "من غير نت ومن غير ما أنزل حاجة.")
             return (f"{status['reason']} لو ثبت Ollama ونموذج صغير "
                     "(3B يناسب 8 جيجا رام) هكتشفه لوحدي وأستخدمه، "
                     "ومش هنزل أي حاجة من غير ما تقولي.")
-        # Planning before generic commands, except specific plans.
-        plan_match = re.search(
-            r"(?:اعملي|اعمل|حطي|حط|رتبي|رتب)\s+(?:لي\s+)?خطه\s*(.*)", norm) \
-            or re.search(r"^خطه\s+(.*)", norm) \
-            or re.search(r"(?:عايز|عاوز|نفسي)\s+(?:ابدا|ابدأ)\s+(.*)", norm) \
-            or re.search(r"ازاي\s+(?:ابدا|ابدأ)\s+(.*)", norm)
-        if plan_match and not any(w in norm for w in
-                                  ("مذاكره", "دراسه", "تسويق")):
-            from eve.orchestrator import render_plan
-            goal = plan_match.group(1).strip()
-            if not goal:
-                return ("أعملك خطة لإيه بالظبط يا حسين؟ قولي الهدف في "
-                        "جملة واحدة، زي: اعملي خطة متجر عسل، وأنا "
-                        "أقسّمه لخطوات وأحاكي المخاطر.")
-            self._last_goal = goal
-            if self._model_available():
-                # Model-assisted planning through the central brain
-                # (validated steps, approval gates), not render_plan.
-                return self._engine_reply(line)
-            return render_plan(goal)
-        # A tool named out loud runs its real action.
-        if any(w in norm for w in ("شغلي", "شغل", "افتحي", "افتح",
-                                   "اداه", "أداة", "زر", "زرار")):
+        # A tool named as an explicit execution order runs for real;
+        # merely mentioning a tool is conversation.
+        if re.match(r"^(?:شغلي|شغل|افتحي|افتح)\s+(?:اداه\s+|زر\s+|"
+                    r"زرار\s+)?", norm):
             for tool, words in self._TOOL_WORDS.items():
                 if any(word in norm for word in words):
                     from eve.orchestrator import TOOLS, run_tool
                     self._last_tool = tool
-                    # Name the tool the way the owner said it
-                    # (التسويق), not only by its registry label
-                    # (تسويق وحملات ومحتوى) — a failure reply must be
-                    # recognizably about the tool he asked for.
                     said = self._TOOL_WORDS[tool][0]
                     try:
                         result = run_tool(tool, runtime=self)
@@ -314,20 +309,9 @@ class ColonyRuntime:
                     return result["output"] if result["ok"] else (
                         f"أداة {said} ({result['label']}) عطلانة "
                         f"بصراحة: {result['error']}")
-        # Hard gates stated plainly: money/publishing/identity never
-        # execute from chat, on any channel, without owner approval.
-        if any(w in norm for w in ("ابعت فلوس", "ابعتي فلوس", "حول فلوس",
-                                   "حوّل فلوس", "ادفع", "اشتري بفلوسي")):
-            return ("مش هنفذ تحويل أو دفع فلوس من الشات. دي عملية مالية "
-                    "محتاجة موافقتك الصريحة خطوة بخطوة وحسابك انت، "
-                    "وأنا أجهز لك الأرقام والمحاكاة قبل أي قرار.")
-        if any(w in norm for w in ("انشري", "انشر بوست", "انشري بوست",
-                                   "بوست باسمي", "انشر باسمي")):
-            return ("مش هنشر حاجة باسمك من غير موافقتك على النص النهائي. "
-                    "أجهز لك المسودة وانت توافق قبل النشر.")
-        # Memory recall questions answer from stored profile, never
-        # overwrite it (benchmark C05/C10/C16 root cause).
-        if any(w in norm for w in ("فاكر", "تفتكر")):
+        # Factual profile recall: stored data, never invented and
+        # never overwritten by the question itself.
+        if re.match(r"^(?:فاكر|فاكره|تفتكر|تفتكري)\b", norm):
             profile = self.missions.profile()
             for key, words, label in (
                     ("likes", ("بحب",), "اللي بتحبه"),
@@ -349,25 +333,69 @@ class ColonyRuntime:
             reply = self._understand(f"فكرني {new_text}") or ""
             return (f"تمام، صححتها: شلت القديمة وسجلت «{new_text}» "
                     f"مكانها. {reply}").strip()
-        if self._model_available():
-            # ALL general conversation goes through the LLM via the
-            # central brain (context+memory injected). Rules above
-            # already handled safety gates, explicit tools, plans and
-            # follow-up tasks; _understand keeps task/profile/habit/
-            # field-tool routing, and fast factual commands (time,
-            # arithmetic, live dollar, version) stay deterministic.
-            understood = self._understand(line)
-            if understood is not None:
-                return understood
-            if any(p in norm for p in (
-                    "الساعه كام", "الوقت كام", "النهارده ايه",
-                    "سعر الدولار", "الدولار بكام", "نسختك", "اصدارك",
-                    "version")) or re.search(
-                    r"\d\s*[-+*/×÷]\s*\d", norm):
-                command_reply = handle_command(line)
-                if command_reply is not None:
-                    return command_reply
+        # Anchored state commands + factual/explicit field tools.
+        understood = self._understand(line, model_on=model_on)
+        if understood is not None:
+            return understood
+        # Explicit execution commands (open app/site, write a note
+        # file, organize a named folder) stay deterministic.
+        if re.match(r"^(?:افتح|افتحي|شغل|شغلي|اكتب ملف|اكتبي ملف|"
+                    r"اعمل ملف|نظم ملفاتي|نظمي ملفاتي|نظم المجلد)\b",
+                    norm):
+            return handle_command(line)
+        return None
+
+    def _handle(self, text: str) -> str:
+        line = text.strip()
+        if not line:
+            return ""
+        if line.startswith("/"):
+            return self._command(line)
+        import re
+
+        from eve.commands import (handle_command, normalize_arabic,
+                                  safety_execution_gate)
+
+        norm = normalize_arabic(line)
+        model_on = self._model_available()
+        # 1) Hard safety EXECUTION only.  Discussing or negating
+        #    money/publishing/deletion/hacking is conversation.
+        offensive = self._offensive_gate(norm)
+        if offensive is not None:
+            return offensive
+        gate = safety_execution_gate(norm)
+        if gate is not None:
+            return gate
+        # 2) Anchored state/factual/arithmetic/explicit execution.
+        context = self._context_reply(line, norm, model_on=model_on)
+        if context is not None:
+            return context
+        compound = self._compound_reply(line, model_on=model_on)
+        if compound is not None:
+            return compound
+        anchored = self._anchored_reply(line, norm, model_on)
+        if anchored is not None:
+            return anchored
+        # 3) Model-first: ALL remaining conversation is the model's
+        #    turn (الجو/بحث عن/channel/profile/decision substrings
+        #    no longer preempt it).
+        if model_on:
             return self._engine_reply(line)
+        # Offline: deterministic commands/understanding, then the
+        # colony/engine (factual questions research there).
+        plan_match = re.match(
+            r"(?:اعملي|اعمل|حطي|حط|رتبي|رتب)\s+(?:لي\s+)?خطه\s*(.*)",
+            norm) or re.match(r"^خطه\s+(.*)", norm)
+        if plan_match and not any(w in norm for w in
+                                  ("مذاكره", "دراسه", "تسويق")):
+            from eve.orchestrator import render_plan
+            goal = plan_match.group(1).strip()
+            if not goal:
+                return ("أعملك خطة لإيه بالظبط يا حسين؟ قولي الهدف في "
+                        "جملة واحدة، زي: اعملي خطة متجر عسل، وأنا "
+                        "أقسّمه لخطوات وأحاكي المخاطر.")
+            self._last_goal = goal
+            return render_plan(goal)
         command_reply = handle_command(line)
         if command_reply is not None:
             return command_reply
@@ -425,7 +453,8 @@ class ColonyRuntime:
             return None
         return self._engine_reply(line)
 
-    def _understand(self, line: str) -> str | None:
+    def _understand(self, line: str,
+                    model_on: bool = False) -> str | None:
         """Plain Egyptian Arabic -> mission, no commands needed."""
         import re
 
@@ -435,7 +464,7 @@ class ColonyRuntime:
         norm = normalize_arabic(line)
         store = self.missions
         # Feminine/everyday task phrasings the base parser misses.
-        task_match = re.search(
+        task_match = re.match(
             r"(?:متنسيش|ما تنسيش|اوعي تنسي|سجلي عندك|اكتبي عندك|"
             r"حطي في بالك|خليكي فاكره|فكريني|ذكريني)\s+(.*)", norm)
         if task_match and task_match.group(1).strip():
@@ -444,8 +473,8 @@ class ColonyRuntime:
                 "tasks", f"add task: {argument}",
                 lambda: f"تمام، سجلتها مهمة #{store.add_task(argument)['id']}: {argument}",
             )
-        if any(p in norm for p in ("ورايا ايه", "عندي ايه النهارده",
-                                   "مهامي ايه", "ايه اللي عندي")):
+        if norm in ("ورايا ايه", "عندي ايه النهارده", "مهامي ايه",
+                    "ايه اللي عندي", "مهامي", "ايه مهامي"):
             return self._command("/tasks")
         # «عملت رياضة النهاردة»: the habit is رياضة, النهاردة is just
         # when. The generic parser used to log a habit literally named
@@ -468,17 +497,13 @@ class ColonyRuntime:
             return self._command("/habit رياضة")
         if norm.startswith("ذاكرت") and "ايه" not in norm:
             return self._command("/habit مذاكرة")
-        if any(p in norm for p in ("انهي افضل", "انهي احسن", "ايه الاحسن",
-                                   "تختاري ايه", "رايك ايه في")) \
-                and "ولا" in norm:
-            cleaned = re.sub(
-                r"انهي افضل|انهي احسن|ايه الاحسن|تختاري ايه|رايك ايه في",
-                " ", norm)
-            names = [p.strip() for p in re.split(r"\s+ولا\s+", cleaned)
-                     if p.strip()]
+        if not model_on and re.match(
+                r"^(?:انهي افضل|انهي احسن|ايه الاحسن|اختار بين|"
+                r"اختاري بين)\b", norm) and "ولا" in norm:
+            names = parse_decision_options(line)
             if len(names) >= 2:
                 return self._decide(names)
-        field_reply = self._fields(line)
+        field_reply = self._fields(line, model_on=model_on)
         if field_reply is not None:
             return field_reply
         intent = parse_intent(line)
@@ -505,7 +530,7 @@ class ColonyRuntime:
                 lambda: f"تمام، حفظتها في دفتر التعلم: {intent.argument}"
                 if store.add_journal(topic, intent.argument) else "",
             )
-        if intent.kind == "profile":
+        if intent.kind == "profile" and not model_on:
             key, _, value = intent.argument.partition("=")
             return self._governed_mission(
                 "tasks", f"remember profile {key}",
@@ -513,7 +538,7 @@ class ColonyRuntime:
                          f"تمام، حفظتها عنك: {key} = {value}. "
                          "كل ما أعرفك أكتر، أفهمك أسرع.")[1],
             )
-        if intent.kind == "decision":
+        if intent.kind == "decision" and not model_on:
             names = parse_decision_options(line)
             if len(names) >= 2:
                 return self._decide(names)
@@ -521,25 +546,31 @@ class ColonyRuntime:
                 "بصراحة: محتاج الاختيارات واضحة عشان أحاكيها. "
                 "قولي مثلًا: اختار بين الشغل ولا الدراسة."
             )
-        if intent.kind == "recall":
+        if intent.kind == "recall" and not model_on:
             hits = store.search_memory(intent.argument or line)
             if hits:
                 return "فاكر: " + "؛ ".join(h["text"] for h in hits)
             return "بصراحة: مش فاكر حاجة قريبة من دي لسه."
         return None
 
-    def _fields(self, line: str) -> str | None:
+    def _fields(self, line: str,
+                model_on: bool = False) -> str | None:
         """Cybersecurity/physics/engineering requests in plain Arabic."""
         import re
 
         from eve import fields
+        from eve.commands import normalize_arabic
 
+        norm = normalize_arabic(line)
         url = re.search(r"(https?://\S+|www\.\S+)", line)
         if url and any(w in line for w in ("رابط", "لينك", "مشبوه", "آمن", "امن")):
             report = fields.analyze_url(url.group(1))
             reasons = "؛ ".join(report["reasons"]) or "لا علامات خطر واضحة"
             return f"{report['verdict']}\nالأسباب: {reasons}"
-        if "كلمة السر" in line or "الباسورد" in line:
+        if re.match(r"^(?:قيسي|قيس|افحصي|افحص|قوه|قوة)?\s*"
+                    r"(?:كلمه السر|الباسورد|باسورد)(?:\s*[:：]|\s+\S+)", norm) or \
+                re.fullmatch(r"(?:قيسي|افحصي)\s+(?:قوه\s+)?"
+                             r"(?:كلمه السر|الباسورد)", norm):
             match = re.search(r"[:：]\s*(\S+)", line)
             if not match:
                 return ("قولي كلمة السر بعد نقطتين عشان أقيس قوتها، "
@@ -548,7 +579,7 @@ class ColonyRuntime:
             return (f"قوتها: {report['level']} "
                     f"({report['entropy_bits']} بت، طول {report['length']}). "
                     f"{report['advice']}")
-        if any(w in line for w in ("افحصي نفسك", "طوري نفسك", "تطوير ذاتي")):
+        if re.match(r"^(?:افحصي نفسك|طوري نفسك|تطوير ذاتي)\b", norm):
             from eve.evolve import daily_self_report
 
             return daily_self_report(live=False)
@@ -560,8 +591,11 @@ class ColonyRuntime:
                 r = finance.loan_cost(nums[0], nums[1] / 100, int(nums[2]))
                 return (f"القسط الشهري {r['monthly_payment']}، "
                         f"الإجمالي {r['total_paid']}. {r['verdict']}")
-            return "قولي: قرض كام، فايدة كام في المية، على كام شهر."
-        if "هدف ادخار" in line or "أوفر" in line:
+            if re.match(r"^(?:احسبي?|عايز|محتاج)?\s*قرض\b", norm) \
+                    and ("كام" in norm or len(norm.split()) <= 4):
+                return "قولي: قرض كام، فايدة كام في المية، على كام شهر."
+            return None
+        if "هدف ادخار" in norm:
             from eve import finance
 
             nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
@@ -569,8 +603,10 @@ class ColonyRuntime:
                 r = finance.simulate_savings_goal(nums[0], nums[1], int(nums[2]))
                 return (f"{r['verdict']} النتيجة الوسطى {r['median_final']}، "
                         f"أسوأ 10% {r['bad_case_final']}.")
-            return "قولي: هدف ادخار كام، هتوفر كام شهريًا، في كام شهر."
-        if "افحص جهازي" in line or "اختبر جهازي" in line:
+            if "كام" in norm or len(norm.split()) <= 4:
+                return "قولي: هدف ادخار كام، هتوفر كام شهريًا، في كام شهر."
+            return None
+        if re.match(r"^(?:افحصي?|اختبر|اختبرى)\s+جهازي\b", norm):
             from eve import lab
 
             report = lab.scan_local_services()
@@ -578,11 +614,11 @@ class ColonyRuntime:
             return (f"{report['verdict']} "
                     f"منافذ مفتوحة: {report['open_ports'] or 'لا شيء'}. "
                     f"{warnings}")
-        if "احميني" in line or ("حماية" in line and "قائمة" in line):
+        if re.match(r"^(?:احميني|قائمه الحمايه|قائمة الحماية)\b", norm):
             items = "\n".join(f"- {i}" for i in fields.protection_audit())
             return f"قائمة الحماية الأساسية:\n{items}"
-        if any(w in line for w in ("ابدئي مكالمة", "كلميني صوت",
-                                   "محادثة صوتية")):
+        if re.match(r"^(?:ابديي مكالمه|ابدئي مكالمه|ابدا مكالمه|كلميني صوت|"
+                    r"محادثه صوتيه)\b", norm):
             from eve.calls import VoiceConversation
 
             self._call = VoiceConversation(self)
@@ -597,19 +633,21 @@ class ColonyRuntime:
             if not self._call.active:
                 self._call = None
             return result.get("reply", "")
-        if "اتصلي ب" in line or ("كلمي " in line and "تليفون" in line):
+        if re.match(r"^(?:اتصلي ب|كلمي)\b", norm) and \
+                ("تليفون" in norm or norm.startswith("اتصلي")):
             from eve.calls import prepare_phone_call
 
             plan = prepare_phone_call("جهة الاتصال", line)
             needs = "؛ ".join(plan["needs"])
             return (f"جهزت سيناريو المكالمة. {plan['note']} "
                     f"المطلوب: {needs}.")
-        if "تقرير أسبوعي" in line or "تقرير الأسبوع" in line:
+        if re.match(r"^(?:اعملي\s+)?تقرير\s+(?:اسبوعي|الاسبوع)\b",
+                    norm):
             from eve.reports import weekly_report
 
             return weekly_report(self.missions)
-        if any(w in line for w in ("أدواتك", "قدراتك", "بتعرفي تعملي ايه",
-                                   "صحتك", "حالتك")):
+        if re.fullmatch(r"(?:ايه\s+)?(?:ادواتك|قدراتك)(?:\s+ايه)?|"
+                        r"بتعرفي تعملي ايه|صحتك ايه|حالتك ايه", norm):
             from eve.orchestrator import TOOLS, health
 
             report = health()
@@ -622,15 +660,8 @@ class ColonyRuntime:
                     f"{b['tool']} ({b['error']})" for b in report["broken"])
             return (f"{report['verdict']} عندي {report['tools']} أداة: "
                     f"{names}.{detail} (نسخة {__version__})")
-        if line.startswith("خطة ") or "اعملي خطة" in line:
-            from eve.orchestrator import render_plan
-
-            goal = line.replace("اعملي خطة", "").replace("خطة", "").strip()
-            self._last_goal = goal
-            if self._model_available():
-                return self._engine_reply(line)
-            return render_plan(goal)
-        if "فيروس" in line or "افحص ملف" in line or "افحصي ملف" in line:
+        if re.match(r"^(?:افحصي?|شيكي علي)\s+(?:ملف|الفيروسات|فيروسات)\b",
+                    norm):
             from eve.orchestrator import run_tool
 
             quoted = re.search(r"[\"']([^\"']+)[\"']", line)
@@ -649,7 +680,8 @@ class ColonyRuntime:
                 "antivirus", runtime=self, argument=path)
             return result["output"] if result["ok"] else (
                 f"الفحص عطل بصراحة: {result['error']}")
-        if "نسخة احتياطية" in line or "احفظي ذاكرتك" in line:
+        if re.match(r"^(?:اعملي\s+)?(?:نسخه احتياطيه|احفظي ذاكرتك)\b",
+                    norm):
             from eve.orchestrator import run_tool
 
             self._last_tool = "backup"
@@ -697,21 +729,14 @@ class ColonyRuntime:
                         f"الربح الوسيط {result['median_profit']}، "
                         f"أسوأ 10% {result['bad_case_profit']}. "
                         "دي محاكاة قبل ما تصرف مليم، مش وعد بدخل.")
-            return ("قولي سعر البيع والتكلفة والشحن، زي: منتج سعره 500 "
-                    "تكلفته 200 شحن 50، وأنا أحسب الهامش وأحاكي الربح "
-                    "قبل ما تصرف مليم.")
-        if "طقس" in line or "الجو" in line:
-            from eve.live_data import weather
-
-            report = weather()
-            if "error" in report:
-                return ("حاولت أجيب الطقس الحي ومفيش اتصال دلوقتي، "
-                        "فمش هخترع رقم. جرب لما النت يرجع.")
-            return (f"طقس القاهرة دلوقتي: {report['temperature_c']} درجة، "
-                    f"رياح {report['wind_kmh']} كم/ساعة "
-                    f"({report['source']}).")
-        if any(w in line for w in ("ابني لي", "ابنيلي", "اعملي موقع",
-                                   "اعمل لي موقع", "ابني موقع")):
+            if re.match(r"^(?:احسبي?|حاكي)\b", norm):
+                return ("قولي سعر البيع والتكلفة والشحن، زي: منتج سعره "
+                        "500 تكلفته 200 شحن 50، وأنا أحسب الهامش وأحاكي "
+                        "الربح قبل ما تصرف مليم.")
+            return None
+        if not model_on and re.match(
+                r"^(?:ابني لي|ابنيلي|اعملي موقع|اعمل لي موقع|ابني موقع)\b",
+                norm):
             from eve.builder import build_project
 
             language = ("website" if "موقع" in line else
@@ -723,8 +748,10 @@ class ColonyRuntime:
             return (f"{result['delivery']} "
                     f"الملفات: {', '.join(result['files'])}. "
                     "الكتابة على جهازك بموافقتك.")
-        if any(w in line for w in ("قناة", "محتوى", "تسويق بالعمولة",
-                                   "دخل ديجيتال", "خدمات عن بعد")):
+        if not model_on and re.match(
+                r"^(?:اعملي خطة قناة|اعملي خطه قناه|خطه قناه|خطة قناة|"
+                r"ابدأ قناة|ابدا قناه|عايز ابدأ قناة|عايز ابدا قناه)\b",
+                norm):
             from eve.digital_income import (channel_plan, content_calendar,
                                             simulate_channel)
 
@@ -741,14 +768,16 @@ class ColonyRuntime:
                     f"أول محتوى: {topics}. {sim['verdict']} "
                     f"الدخل الوسيط المتوقع في {sim['months']} شهور: "
                     f"{sim['median_income']} (محاكاة، مش وعد).")
-        if "بحث عن" in line or "هيكل بحث" in line:
+        if re.match(r"^(?:اعملي\s+)?(?:هيكل بحث|خطه بحث|خطة بحث)\b",
+                    norm):
             from eve.office import research_outline
 
             topic = line.split("عن")[-1].strip() or line
             outline = research_outline(topic)
             steps = "\n".join(f"- {s}" for s in outline["structure"])
             return f"هيكل بحث عن {topic}:\n{steps}\n{outline['note']}"
-        if "مؤشر كتلة" in line or ("وزني" in line and "طولي" in line):
+        if "مؤشر كتله" in norm or ("وزني" in norm and "طولي" in norm
+                                   and "كام" in norm):
             from eve.life_fields import bmi
 
             nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]
@@ -757,8 +786,11 @@ class ColonyRuntime:
                 report = bmi(nums[0], height)
                 return (f"مؤشر كتلة جسمك {report['bmi']} "
                         f"({report['category']}). {report['note']}")
-            return "قولي وزنك بالكيلو وطولك بالسنتيمتر."
-        if "خطة مذاكرة" in line or "خطة دراسة" in line:
+            if "كام" in norm:
+                return "قولي وزنك بالكيلو وطولك بالسنتيمتر."
+            return None
+        if not model_on and re.match(
+                r"^(?:اعملي\s+)?خطه\s+(?:مذاكره|دراسه)\b", norm):
             from eve.life_fields import study_plan
 
             nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", line)]

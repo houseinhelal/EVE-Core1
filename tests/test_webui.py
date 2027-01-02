@@ -93,6 +93,30 @@ class WebUITests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion", page)
         self.assertIn('lang="ar" dir="rtl"', page)
 
+    def test_first_run_model_banner_and_visible_mode_reason(self):
+        page = self._get("/")
+        # Banner shell: frank size, approve + dismiss buttons.
+        for marker in ('id="model-banner"', 'id="model-banner-text"',
+                       'id="model-banner-approve"',
+                       'id="model-banner-dismiss"',
+                       "موافق، ثبتي النموذج المحلي", "مش دلوقتي",
+                       "٣ جيجا", "٥ جيجا فاضية", "qwen2.5:3b",
+                       "وضع أوفلاين", "وضع النموذج المحلي"):
+            self.assertIn(marker, page)
+        # Approve reuses the existing approval-gated endpoints;
+        # dismiss persists in localStorage.
+        self.assertIn("startModelSetup(true)", page)
+        self.assertIn('"/api/model-setup/start",{approved:true}', page)
+        self.assertIn("eve_model_banner_dismissed_v1", page)
+        self.assertIn(
+            "localStorage.setItem(MODEL_BANNER_DISMISSED", page)
+        self.assertIn("updateModelBanner(j.ollama)", page)
+        # Status API carries the visible mode + reason.
+        status = json.loads(self._get("/api/status"))
+        self.assertIn(status["ollama"]["mode"], ("model", "offline"))
+        self.assertIsInstance(status["ollama"]["reason"], str)
+        self.assertTrue(status["ollama"]["reason"])
+
     def test_approval_card_marker(self):
         page = self._get("/")
         self.assertIn("approval-card", page)

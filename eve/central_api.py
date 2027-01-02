@@ -139,10 +139,11 @@ def _clean_text(value: object, *, max_chars: int) -> str | None:
 
 def _redact_secrets(message: str) -> str:
     """What gets stored for dedupe/history: a password the owner asks
-    EVE to measure is executed on, never persisted at rest."""
-    return re.sub(
-        r"((?:كلمة السر|كلمه السر|الباسورد|باسورد|password)\s*[:：]\s*)\S+",
-        r"\1•••", message, flags=re.IGNORECASE)
+    EVE to measure is executed on, never persisted at rest.  Uses the
+    shared redactor (labels ar/en, Bearer, key shapes, JWTs, URL
+    credentials) instead of the old password-only pattern."""
+    from eve.security import redact_secrets
+    return redact_secrets(message)
 
 
 class ApiError(Exception):

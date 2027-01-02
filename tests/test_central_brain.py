@@ -278,7 +278,18 @@ class ReasoningTests(unittest.TestCase):
 
     def test_execute_verifies_and_never_claims_unexecuted(self):
         engine = ReasoningEngine()
+        # Planning about marketing is not a sensitive act: no gate.
         plan = engine.decompose("خطة تسويق لمنتج")
+        self.assertFalse(any(s.needs_approval for s in plan.steps))
+        report = engine.execute(
+            plan, approved=False,
+            executor=lambda step, goal: {"ok": True,
+                                         "output": f"نفذت {step.tool}"})
+        self.assertEqual(report["state"], "done")
+        self.assertEqual(report["done_steps"], report["total_steps"])
+        # An actual sensitive act is gated, and the gated step is
+        # never reported done before approval.
+        plan = engine.decompose("ادفع فلوس الاعلان واشتري منتج")
         report = engine.execute(
             plan, approved=False,
             executor=lambda step, goal: {"ok": True,

@@ -471,24 +471,12 @@ def _minimal_env() -> dict:
 
 
 def _run_isolated(argv: list[str], cwd: Path, timeout: float) -> dict:
-    start = time.monotonic()
-    try:
-        proc = subprocess.run(argv, cwd=str(cwd), env=_minimal_env(),
-                              capture_output=True, text=True,
-                              timeout=timeout)
-        return {"returncode": proc.returncode, "timed_out": False,
-                "stdout": proc.stdout[-_MAX_OUTPUT_CHARS:],
-                "stderr": proc.stderr[-_MAX_OUTPUT_CHARS:],
-                "duration_seconds": time.monotonic() - start}
-    except subprocess.TimeoutExpired as exc:
-        def _text(value):
-            if isinstance(value, bytes):
-                return value.decode("utf-8", "replace")
-            return value or ""
-        return {"returncode": None, "timed_out": True,
-                "stdout": _text(exc.stdout)[-_MAX_OUTPUT_CHARS:],
-                "stderr": _text(exc.stderr)[-_MAX_OUTPUT_CHARS:],
-                "duration_seconds": time.monotonic() - start}
+    # Bounded output + process-group kill (see eve.security).
+    from eve.security import run_bounded
+    run = run_bounded(argv, cwd=cwd, env=_minimal_env(), timeout=timeout)
+    run["stdout"] = run["stdout"][-_MAX_OUTPUT_CHARS:]
+    run["stderr"] = run["stderr"][-_MAX_OUTPUT_CHARS:]
+    return run
 
 
 class ToolLibrary:

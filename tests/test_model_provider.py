@@ -7,6 +7,7 @@ offline fallback — and proves nothing about real model intelligence.
 No real Ollama, no network beyond 127.0.0.1, no model download.
 """
 
+import io
 import json
 import os
 import threading
@@ -17,6 +18,9 @@ from unittest import mock
 
 from eve.model_provider import (
     GIB,
+    PREFERRED_MODELS,
+    PROBE_TTL_NEGATIVE_S,
+    PROBE_TTL_POSITIVE_S,
     DeviceProfile,
     ExternalProvider,
     OfflineProvider,
@@ -339,6 +343,119 @@ class ExternalAndOfflineTests(unittest.TestCase):
     def test_device_profile_dict(self):
         profile = DeviceProfile(total_ram_bytes=8 * GIB, cpu_count=4)
         self.assertEqual(profile.to_dict()["ram_gb"], 8.0)
+
+
+class _CountingOpener:
+    """MOCK /api/tags opener counting probes; fails when tags=None."""
+
+    def __init__(self, tags):
+        self.tags = tags
+        self.calls = 0
+
+    def __call__(self, request, timeout=None):
+        self.calls += 1
+        if self.tags is None:
+            raise ConnectionRefusedError("MOCK: no ollama")
+        body = json.dumps(self.tags).encode()
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.close()
+                return False
+        return Response(body)
+
+
+class ProbeCachePreferenceAndOptionsTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"EVE_OLLAMA": "1"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("EVE_OLLAMA_MODEL", None)
+
+    def test_qwen25_3b_is_first_preference_and_wins_selection(self):
+        self.assertEqual(PREFERRED_MODELS[0], "qwen2.5:3b")
+        models = describe_models([
+            {"name": "llama3.2:3b", "size": 2_000_000_000},
+            {"name": "qwen2.5:3b", "size": 1_900_000_000}], 8 * GIB)
+        name, _ = select_model(models, 8 * GIB)
+        self.assertEqual(name, "qwen2.5:3b")
+
+    def test_negative_probe_cached_15s_then_reprobed(self):
+        now = [1000.0]
+        opener = _CountingOpener(None)
+        provider = OllamaProvider(
+            opener=opener, ram_bytes=8 * GIB,
+            clock_fn=lambda: now[0], sleep_fn=lambda _s: None)
+        first = provider.probe()
+        self.assertFalse(first["available"])
+        self.assertEqual(first["mode"], "offline")
+        self.assertTrue(first["reason"])
+        now[0] += PROBE_TTL_NEGATIVE_S - 1
+        provider.probe()
+        self.assertEqual(opener.calls, 1)  # still cached
+        now[0] += 2  # past the 15 s negative TTL
+        provider.probe()
+        self.assertEqual(opener.calls, 2)
+
+    def test_positive_probe_cached_60s_then_reprobed(self):
+        now = [1000.0]
+        opener = _CountingOpener({"models": [
+            {"name": "qwen2.5:3b", "size": 1_900_000_000}]})
+        provider = OllamaProvider(
+            opener=opener, ram_bytes=8 * GIB,
+            clock_fn=lambda: now[0], sleep_fn=lambda _s: None)
+        status = provider.probe()
+        self.assertTrue(status["available"])
+        self.assertEqual(status["mode"], "model")
+        self.assertIn("qwen2.5:3b", status["reason"])
+        now[0] += PROBE_TTL_NEGATIVE_S + 1  # >15 s, <60 s
+        provider.probe()
+        self.assertEqual(opener.calls, 1)  # positive TTL is longer
+        now[0] += PROBE_TTL_POSITIVE_S
+        provider.probe()
+        self.assertEqual(opener.calls, 2)
+        provider.probe(refresh=True)
+        self.assertEqual(opener.calls, 3)
+
+    def test_chat_failure_invalidates_probe_cache(self):
+        with FakeOllama(chat_failures=99) as fake:
+            provider = provider_for(fake, retries=0)
+            self.assertTrue(provider.probe()["available"])
+            self.assertEqual(fake.paths().count("/api/tags"), 1)
+            with self.assertRaises(ProviderError):
+                provider.chat([{"role": "user", "content": "x"}])
+            # Within the 60 s positive TTL, but the failure dropped
+            # the cache, so this really re-probes.
+            provider.probe()
+            self.assertEqual(fake.paths().count("/api/tags"), 2)
+
+    def test_chat_payload_keep_alive_and_options(self):
+        with FakeOllama() as fake:
+            provider = provider_for(fake)
+            provider.chat([{"role": "user", "content": "ازيك"}])
+            payload = next(p for path, p in fake.requests
+                           if path == "/api/chat")
+            self.assertTrue(payload["keep_alive"])
+            self.assertEqual(payload["options"]["num_ctx"], 4096)
+            self.assertEqual(payload["options"]["num_predict"], 500)
+            self.assertIn("repeat_penalty", payload["options"])
+
+    def test_embedding_only_is_not_a_chat_model(self):
+        tags = {"models": [{"name": "nomic-embed-text",
+                            "size": 274_000_000}]}
+        with FakeOllama(tags=tags) as fake:
+            status = provider_for(fake).probe()
+            self.assertFalse(status["available"])
+            self.assertEqual(status["mode"], "offline")
+            self.assertIsNone(status["model"])
+            self.assertEqual(status["embedding_model"],
+                             "nomic-embed-text")
+            self.assertTrue(status["reason"])
+            forced = provider_for(fake, model="nomic-embed-text")
+            self.assertFalse(forced.probe()["available"])
 
 
 if __name__ == "__main__":

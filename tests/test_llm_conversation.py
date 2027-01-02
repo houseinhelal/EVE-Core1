@@ -62,11 +62,17 @@ class FakeModelProvider:
             text = json.dumps([{"action": "خطوة تسويق",
                                 "tool": "marketing",
                                 "needs_approval": False}])
+        elif "تسويق وهمي" in prompt and "تصحيح أداة" not in system:
+            text = json.dumps({"tool": "not_a_tool", "arguments": {}})
+        elif "اعملي تسويق" in prompt and "[marketing]" not in system:
+            # Real tool loop: model emits a content-JSON tool call.
+            text = json.dumps({"tool": "marketing", "arguments":
+                               {"argument": "عسل طبيعي"}})
         else:
             flags = "".join(
                 flag for flag, needle in (
                     ("[ذاكرة]", "بحب العسل"), ("[هدف]", "هدف حسين"),
-                    ("[أداة]", "نتيجة marketing"))
+                    ("[أداة]", "[marketing]"))
                 if needle in system)
             text = f"{FAKE_MARK}{flags}"
         return {"ok": True, "text": text, "mode": "model",
@@ -134,7 +140,8 @@ class GeneralConversationThroughModelTests(unittest.TestCase):
         result = engine.respond("اعملي تسويق لمنتج عسل طبيعي")
         self.assertEqual(result["tools_used"], ["marketing"])
         self.assertEqual(result["tool_selection"],
-                         {"tools": ["marketing"], "source": "model"})
+                         {"tools": ["marketing"],
+                          "source": "model-tool-loop"})
         self.assertEqual(result["mode"], "model")
         self.assertIn("[أداة]", result["reply"])
 
@@ -142,15 +149,19 @@ class GeneralConversationThroughModelTests(unittest.TestCase):
         engine, _fake = model_engine()
         result = engine.respond("ايه رأيك في الحياة عموما؟")
         self.assertEqual(result["tools_used"], [])
-        self.assertEqual(result["tool_selection"]["source"], "model")
+        self.assertEqual(result["tool_selection"]["source"],
+                         "model-tool-loop")
         self.assertEqual(result["mode"], "model")
 
     def test_invalid_model_tool_pick_falls_back_labeled(self):
+        # Unknown tool in the model's JSON: corrected once, the
+        # unknown tool never executes and raw JSON never reaches
+        # the owner; the corrected valid call runs instead.
         engine, _fake = model_engine()
         result = engine.respond("اعملي تسويق وهمي لمنتج عسل")
-        self.assertEqual(result["tool_selection"]["source"],
-                         "keyword-offline")
-        self.assertIn("marketing", result["tools_used"])
+        self.assertEqual(result["tools_used"], ["marketing"])
+        self.assertNotIn("not_a_tool", result["reply"])
+        self.assertIn(FAKE_MARK, result["reply"])
 
     def test_offline_fallback_declared_without_model(self):
         engine = ConversationEngine(

@@ -33,6 +33,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from eve import __version__
+from eve.build_info import build_info, version_string
 from eve.model_setup import ModelSetup
 from eve.orchestrator import TOOLS, ollama_status, run_tool, self_check
 from eve.runtime import ColonyRuntime as Runtime
@@ -930,6 +931,8 @@ def make_handler(runtime: Runtime, setup_flow=None):
             elif self.path == "/api/status":
                 self._json({
                     "version": __version__,
+                    **{k: build_info()[k] for k in
+                       ("build_sha", "build_sha_short", "build")},
                     "tools": len(TOOLS),
                     "tool_names": list(TOOLS.values()),
                     "tool_list": [{"id": tool, "label": label}
@@ -962,7 +965,7 @@ def make_handler(runtime: Runtime, setup_flow=None):
                     "reply": render_self_check(report),
                 })
             else:
-                page = PAGE.replace("__EVE_VERSION__", __version__)
+                page = PAGE.replace("__EVE_VERSION__", version_string())
                 self._send(page.encode(), "text/html; charset=utf-8")
 
         def do_POST(self) -> None:

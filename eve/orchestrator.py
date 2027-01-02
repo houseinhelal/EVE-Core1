@@ -459,11 +459,14 @@ def run_tool(tool: str, runtime=None, argument: str = "",
 def self_check(runtime=None) -> dict:
     """Exercise every tool with a safe probe and name the broken ones."""
     from eve import __version__
+    from eve.build_info import build_info
     results = [run_tool(tool, runtime=runtime, check=True) for tool in TOOLS]
     broken = [{"tool": r["tool"], "label": r["label"], "error": r["error"]}
               for r in results if not r["ok"]]
     return {
         "version": __version__,
+        "build_sha": build_info()["build_sha"],
+        "build": build_info()["build"],
         "tools": len(TOOLS),
         "healthy": len(TOOLS) - len(broken),
         "broken": broken,

@@ -70,6 +70,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from eve import __version__
+from eve.build_info import build_info
 
 DEFAULT_PORT = 8767
 MAX_BODY_BYTES = 64 * 1024
@@ -721,7 +722,10 @@ def make_server(chat_handler=None, *, host: str = "127.0.0.1",
             try:
                 parsed = urlparse(self.path)
                 if parsed.path == "/api/status":
+                    _bi = build_info()
                     payload = {"ok": True, "version": __version__,
+                               "build_sha": _bi["build_sha"],
+                               "build": _bi["build"],
                                "brain": "central", "scope": CHAT_SCOPE}
                     header = self.headers.get("Authorization") or ""
                     if header.lower().startswith("bearer "):

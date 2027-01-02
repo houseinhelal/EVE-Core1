@@ -195,7 +195,10 @@ class OllamaTests(unittest.TestCase):
         tags = {"models": [
             {"name": "llama3.1:70b", "size": 40_000_000_000},
             {"name": "llama3.2:3b", "size": 2_000_000_000}]}
-        with mock.patch.dict(os.environ, {"EVE_OLLAMA": "1"}):
+        # Pin 8GB: host RAM detection would change the verdict on
+        # a 16GB CI runner.
+        with mock.patch.dict(os.environ, {"EVE_OLLAMA": "1",
+                                          "EVE_RAM_GB": "8"}):
             status = orchestrator.ollama_status(opener=_fake_opener(tags))
         self.assertTrue(status["available"])
         self.assertEqual(status["model"], "llama3.2:3b")
@@ -203,7 +206,8 @@ class OllamaTests(unittest.TestCase):
     def test_only_huge_model_is_refused(self):
         tags = {"models": [{"name": "llama3.1:70b",
                             "size": 40_000_000_000}]}
-        with mock.patch.dict(os.environ, {"EVE_OLLAMA": "1"}):
+        with mock.patch.dict(os.environ, {"EVE_OLLAMA": "1",
+                                          "EVE_RAM_GB": "8"}):
             status = orchestrator.ollama_status(opener=_fake_opener(tags))
         self.assertFalse(status["available"])
         self.assertIn("8 جيجا", status["reason"])

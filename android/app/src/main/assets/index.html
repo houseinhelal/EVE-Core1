@@ -37,8 +37,11 @@ async function reply(t){
  if(t.includes('اختار')||t.includes('أقرر')||t.includes('اقرر'))return 'محاكاة سريعة: الاختيارين قريبين من بعض. اللي هيحسمها هو هدفك الأهم دلوقتي ووقتك الحقيقي، مش الحماس. قولي هدفك وأنا أرجح لك بصراحة. دي محاكاة، مش وعد.';
  if(t.includes('طقس')){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.24&current=temperature_2m');const j=await r.json();return 'حرارة القاهرة دلوقتي '+j.current.temperature_2m+' درجة. المصدر Open-Meteo.'}catch(e){return 'مش قادرة أوصل لبيانات الطقس دلوقتي، غالبًا مفيش نت.'}}
  if(t.includes('دولار')){try{const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();return 'الدولار = '+j.rates.EGP.toFixed(2)+' جنيه تقريبًا. المصدر open.er-api.'}catch(e){return 'مش قادرة أوصل لسعر الدولار دلوقتي، غالبًا مفيش نت.'}}
+ if(['موافق','تمام','ايوه','ماشي'].includes(t.trim()))return 'تمام يا حسين، موافقتك وصلت. قولي ننفذ إيه دلوقتي؟';
+ if(t.includes('اصلاح')||t.includes('صلح'))return 'فحصت نفسي: النسخة الخفيفة شغالة. لو حاجة معينة مش شغالة، قولي اسمها.';
+ if(t.includes('فلوس')||t.includes('اكسب')||t.includes('متجر'))return 'بصراحة: مفيش فلوس سريعة مضمونة، بس فيه طريق حقيقي بنيتش واحد ومحاكاة قبل الصرف. العقل الكامل على الكمبيوتر يجهز الخطة.';
  if(t.includes('سلام')||t.includes('اهلا')||t.includes('أهلا'))return 'أهلًا يا حسين. أنا صاحية. تحب مهام ولا قرار ولا معلومة حية؟';
- return 'سمعتك. النسخة الخفيفة دي بتفهم المهام والقرارات والطقس والدولار، والعقل الكامل بكل المجالات على الكمبيوتر. جرّب: ايه مهامي.';
+ return 'سمعتك يا حسين: «'+t+'». قولي الهدف اللي عايز توصله، وأنا أقسّمه لخطوات وأشغل أدواتي. أو جرّب: ايه مهامي.';
 }
 async function ask(t){add(t,true);add(await reply(t))}
 function send(){const i=document.getElementById('in');if(i.value.trim()){ask(i.value.trim());i.value=''}}

@@ -15,7 +15,9 @@ def weekly_report(store) -> str:
         lines.append(f"هدفك: {profile['goal']}")
     lines.append(f"مهام مفتوحة: {len(tasks)}")
     for task in tasks[:5]:
-        lines.append(f"- {task['title']}")
+        # MissionStore rows carry "text" (there is no "title" key);
+        # the old code crashed with KeyError whenever a task existed.
+        lines.append(f"- {task.get('text') or task.get('title') or task.get('id')}")
     if habits:
         lines.append("عاداتك:")
         for habit in habits:

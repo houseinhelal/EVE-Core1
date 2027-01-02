@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="EVE" android:theme="@style/Theme.EVE"
-        android:usesCleartextTraffic="true">
+    <application android:label="EVE" android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.EVE">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

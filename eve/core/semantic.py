@@ -106,6 +106,8 @@ class SemanticIndex:
         return len(self._docs)
 
     def search(self, query: str, limit: int = 3, min_score: float = 0.15) -> list[Recall]:
+        if limit <= 0:
+            return []
         query_tokens = tokenize(query)
         if not query_tokens or not self._docs:
             return []
@@ -146,7 +148,12 @@ def recall_similar(memory, query: str, exclude_correlation: str = "",
 
     outcomes: dict[str, str] = {}
     stimuli = []
-    for event in memory.load_all():
+    # Bounded window: recall used to load and re-index the entire
+    # event log on every stimulus, so cost and RAM grew forever with
+    # the colony's age. The most recent 5000 events are plenty for
+    # similarity recall on an 8 GB PC; older history stays in SQLite
+    # for replay/summary.
+    for event in memory.load_all(limit=5000):
         if event.type is EventType.STIMULUS_RECEIVED:
             if event.correlation_id != exclude_correlation:
                 stimuli.append(event)

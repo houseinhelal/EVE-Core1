@@ -91,6 +91,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--daemon", action="store_true",
                         help="always-on scheduled wake-ups (v0.14)")
     args = parser.parse_args(argv)
+    if args.steps < 0:
+        parser.error("--steps must be >= 0")
+    if args.seeds < 1:
+        parser.error("--seeds must be >= 1")
+    if args.date is not None:
+        from datetime import date as _date
+
+        try:
+            _date.fromisoformat(args.date)
+        except ValueError:
+            parser.error("--date must be YYYY-MM-DD")
 
     if args.gui:
         from eve.gui import launch_gui

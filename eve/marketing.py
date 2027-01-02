@@ -17,6 +17,9 @@ import statistics
 def funnel(budget: float, cpc: float, conversion_rate: float,
            price: float) -> dict:
     """Clicks -> sales -> revenue, with the break-even stated."""
+    if not all(math.isfinite(v) for v in (budget, cpc, conversion_rate, price)) \
+            or budget < 0 or price < 0 or not 0 <= conversion_rate <= 1:
+        return {"error": "أرقام القمع غلط: ميزانية وسعر موجبين ونسبة تحويل 0..1."}
     if cpc <= 0:
         return {"error": "تكلفة النقرة لازم تبقى أكبر من صفر."}
     clicks = budget / cpc
@@ -39,6 +42,13 @@ def simulate_campaign(budget: float, cpc: float,
                       conversion_rate: float, price: float,
                       product_cost: float, runs: int = 4000,
                       seed: int = 42) -> dict:
+    if not all(math.isfinite(v) for v in
+               (budget, cpc, conversion_rate, price, product_cost)) \
+            or budget < 0 or cpc <= 0 or not 0 <= conversion_rate <= 1:
+        return {"error": "أرقام محاكاة الحملة غلط."}
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 1:
+        return {"error": "عدد المحاكاة لازم يبقى موجب."}
+    runs = min(runs, 100_000)
     rng = random.Random(seed)
     profits = []
     for _ in range(runs):
@@ -65,6 +75,9 @@ def ab_test(visitors_a: int, conversions_a: int,
     """Is B really better, or is it noise? Two-proportion z-test."""
     if min(visitors_a, visitors_b) <= 0:
         return {"error": "محتاج زوار في النسختين عشان أحكم."}
+    if not (0 <= conversions_a <= visitors_a
+            and 0 <= conversions_b <= visitors_b):
+        return {"error": "التحويلات ما ينفعش تبقى أكتر من الزوار أو سالبة."}
     rate_a = conversions_a / visitors_a
     rate_b = conversions_b / visitors_b
     pooled = (conversions_a + conversions_b) / (visitors_a + visitors_b)
@@ -95,6 +108,7 @@ def content_plan(product: str, days: int = 7) -> list[str]:
         f"رأي عميل حقيقي في {product} من غير تجميل",
         f"عرض الأسبوع على {product} وسببه الحقيقي",
     ]
+    days = max(0, min(int(days), 366))
     return [angles[day % len(angles)] for day in range(days)]
 
 

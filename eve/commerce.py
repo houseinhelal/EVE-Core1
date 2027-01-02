@@ -17,6 +17,7 @@ Standard library only, zero budget.
 
 from __future__ import annotations
 
+import math
 import random
 import statistics
 from dataclasses import dataclass
@@ -36,6 +37,11 @@ class ProductIdea:
 
 
 def unit_economics(idea: ProductIdea) -> dict:
+    if not all(math.isfinite(v) for v in (
+            idea.cost, idea.price, idea.shipping, idea.platform_fee_rate,
+            idea.ad_cost_per_sale, idea.return_rate)):
+        return {"error": "أرقام المنتج لازم تبقى حقيقية ومحدودة.",
+                "profit_per_sale": 0.0, "margin": 0.0}
     fee = idea.price * idea.platform_fee_rate
     expected_return_cost = idea.return_rate * (idea.cost + idea.shipping)
     profit = (idea.price - idea.cost - idea.shipping - fee
@@ -60,8 +66,16 @@ def unit_economics(idea: ProductIdea) -> dict:
 def simulate_product(idea: ProductIdea, units: int = 100,
                      runs: int = 4000, seed: int = 42) -> dict:
     """Monte Carlo over demand, ads, and returns before any money moves."""
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 1 \
+            or not isinstance(units, int) or isinstance(units, bool) \
+            or units < 0:
+        return {"error": "عدد الوحدات أو المحاكاة غلط."}
+    runs = min(runs, 100_000)
     rng = random.Random(seed)
     economics = unit_economics(idea)
+    if "error" in economics:
+        return {"name": idea.name, "unit_economics": economics,
+                "error": economics["error"]}
     profits = []
     for _ in range(runs):
         sell_through = max(0.0, min(1.0, rng.gauss(
@@ -115,6 +129,14 @@ def execution_plan(idea: ProductIdea) -> list[str]:
 def niche_score(demand: float, competition: float, margin: float,
                 shipping_ease: float, repeat_buying: float) -> dict:
     """Score a niche 0..100 before spending; frank about weak spots."""
+    # Inputs are documented 0..10; unclamped values produced scores
+    # above 100 (or negative) while claiming "of 100".
+    def clamp10(value: float) -> float:
+        return max(0.0, min(10.0, value)) if math.isfinite(value) else 0.0
+
+    demand, competition, margin, shipping_ease, repeat_buying = (
+        clamp10(demand), clamp10(competition), clamp10(margin),
+        clamp10(shipping_ease), clamp10(repeat_buying))
     parts = {
         "الطلب": demand * 3,
         "قلة المنافسة": (10 - competition) * 2,

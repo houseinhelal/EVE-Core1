@@ -20,6 +20,13 @@ from eve.runtime import ColonyRuntime
 
 def speak(text: str) -> dict:
     """Speak via the OS voice if present; honest fallback otherwise."""
+    try:
+        return _speak(text)
+    except Exception as error:  # missing engine etc: never crash the daemon
+        return {"spoken": False, "reason": str(error)}
+
+
+def _speak(text: str) -> dict:
     if sys.platform.startswith("win"):
         script = (
             "Add-Type -AssemblyName System.Speech; "
@@ -30,7 +37,9 @@ def speak(text: str) -> dict:
         return {"spoken": True, "engine": "Windows SAPI"}
     for engine in ("espeak", "spd-say", "say"):
         if shutil.which(engine):
-            subprocess.Popen([engine, text])
+            # A leading "-" would be parsed as an engine flag, not speech.
+            subprocess.Popen([engine, text if not text.startswith("-")
+                              else " " + text])
             return {"spoken": True, "engine": engine}
     return {"spoken": False,
             "reason": "مفيش محرك صوت على الجهاز، هنكمل كتابة."}
@@ -57,7 +66,10 @@ class EveDaemon:
         items = stats.items() if isinstance(stats, dict) else (
             (row.get("name", "?"), row) for row in stats)
         for name, info in items:
-            if info.get("last_day") != today and info.get("streak", 0) > 0:
+            # habit_stats() reports "last", not "last_day": the old
+            # key made this reminder fire even after logging today.
+            if info.get("last", info.get("last_day")) != today \
+                    and info.get("streak", 0) > 0:
                 notes.append(
                     f"عادة '{name}' سلسلتها {info['streak']} يوم "
                     "وما اتسجلتش النهاردة لسه.")

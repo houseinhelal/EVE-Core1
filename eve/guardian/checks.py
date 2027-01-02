@@ -35,11 +35,17 @@ class Finding:
         }
 
 
+_SKIP_DIRS = {"__pycache__", ".venv", "venv", ".git", "node_modules",
+              ".pytest_cache"}
+
+
 def _python_files(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
     return sorted(
         p
         for p in root.rglob("*.py")
-        if "__pycache__" not in p.parts and ".venv" not in p.parts
+        if not _SKIP_DIRS.intersection(p.parts) and not p.is_symlink()
     )
 
 
@@ -48,6 +54,17 @@ def check_syntax(root: Path) -> list[Finding]:
     for path in _python_files(root):
         try:
             compile(path.read_text(encoding="utf-8"), str(path), "exec")
+        except (UnicodeDecodeError, OSError, ValueError) as exc:
+            # Binary/non-UTF-8/null-byte .py files used to crash the
+            # whole guardian instead of being reported.
+            findings.append(
+                Finding(
+                    "error",
+                    str(path.relative_to(root)),
+                    f"unreadable python file: {exc}",
+                    "fix the file encoding, then re-run the guardian",
+                )
+            )
         except SyntaxError as exc:
             findings.append(
                 Finding(
@@ -67,7 +84,8 @@ def check_todos(root: Path) -> list[Finding]:
         try:
             with path.open("rb") as handle:
                 tokens = list(tokenize.tokenize(handle.readline))
-        except (SyntaxError, tokenize.TokenError):
+        except (SyntaxError, tokenize.TokenError, OSError,
+                UnicodeDecodeError, ValueError):
             continue  # the syntax check reports this file already
         for token in tokens:
             if token.type == tokenize.COMMENT and (
@@ -106,7 +124,7 @@ def check_zero_budget(root: Path) -> list[Finding]:
     for path in _python_files(root / "eve") if (root / "eve").exists() else []:
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError:
+        except (SyntaxError, UnicodeDecodeError, OSError, ValueError):
             continue  # the syntax check reports this file already
         for node in ast.walk(tree):
             modules: list[str] = []
@@ -140,17 +158,20 @@ def check_tests(root: Path) -> list[Finding]:
             )
         ]
     # Tests import the package under test from the repo root.
-    sys.path.insert(0, str(root))
+    inserted = str(root) not in sys.path
+    if inserted:
+        sys.path.insert(0, str(root))
     try:
         suite = unittest.TestLoader().discover(str(tests_dir))
         stream = io.StringIO()
         result = unittest.TextTestRunner(stream=stream, verbosity=0).run(suite)
     finally:
-        sys.path.remove(str(root))
+        if inserted and str(root) in sys.path:
+            sys.path.remove(str(root))
     if result.wasSuccessful():
         return []
     details = "; ".join(
-        f"{test}: {error.strip().splitlines()[-1]}"
+        f"{test}: {(error.strip().splitlines() or ['(no details)'])[-1]}"
         for test, error in result.failures + result.errors
     )
     return [
@@ -176,7 +197,14 @@ def check_docs_quality(root: Path) -> list[Finding]:
     findings = []
     for path in _doc_files(root):
         rel = str(path.relative_to(root))
-        text = path.read_text(encoding="utf-8")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            findings.append(Finding(
+                "warning", rel, f"document is not readable UTF-8: {exc}",
+                "re-save the document as UTF-8",
+            ))
+            continue
         if not text.lstrip().startswith("# "):
             findings.append(Finding(
                 "warning", rel, "document has no H1 title",
@@ -204,7 +232,11 @@ def check_broken_doc_links(root: Path) -> list[Finding]:
     findings = []
     for path in _doc_files(root):
         rel = str(path.relative_to(root))
-        for target in _LINK.findall(path.read_text(encoding="utf-8")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue  # docs-quality check reports this file already
+        for target in _LINK.findall(text):
             target = target.split("#")[0].strip()
             if not target or "://" in target or target.startswith("mailto:"):
                 continue
@@ -217,6 +249,13 @@ def check_broken_doc_links(root: Path) -> list[Finding]:
 
 
 def run_all_checks(root: Path, run_tests: bool = True) -> list[Finding]:
+    if not Path(root).is_dir():
+        # A missing root used to yield only warnings and report
+        # "healthy" for a repository that does not exist.
+        return [Finding(
+            "error", str(root), "repository root does not exist",
+            "point the guardian at a real project folder",
+        )]
     findings: list[Finding] = []
     findings += check_syntax(root)
     findings += check_zero_budget(root)

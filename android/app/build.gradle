@@ -9,8 +9,8 @@ android {
         applicationId "com.eve.companion"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 261
+        versionName "0.26.1"
     }
 }
 android {

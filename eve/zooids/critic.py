@@ -8,6 +8,9 @@ uncontrolled external action, only known internal action kinds.
 
 from __future__ import annotations
 
+import math
+import posixpath
+
 from eve.core.events import Event, EventType
 from eve.zooids.base import Zooid
 
@@ -16,6 +19,36 @@ ALLOWED_ACTION_KINDS = frozenset(
      "propose_pr", "mission"}
 )
 MIN_CONFIDENCE = 0.5
+
+
+def _is_number(value: object) -> bool:
+    """A real, finite number. bool is an int subclass and NaN compares
+    False to everything, so both must be excluded explicitly: either
+    one previously sailed through the confidence check."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _is_safe_doc_path(path: object) -> bool:
+    """Only README.md and plain files under docs/ may be proposed.
+
+    The old prefix check accepted ``docs/../eve/zooids/critic.py``,
+    which resolves outside docs/ — a path-traversal hole in the gate
+    that is supposed to keep guardian proposals documentation-only.
+    """
+    if not isinstance(path, str) or not path or "\\" in path:
+        return False
+    if path.startswith("/") or ":" in path.split("/", 1)[0]:
+        return False  # absolute POSIX or Windows-drive path
+    normalized = posixpath.normpath(path)
+    if normalized != path or normalized.startswith("../"):
+        return False
+    return normalized == "README.md" or (
+        normalized.startswith("docs/") and len(normalized) > len("docs/")
+    )
 
 
 class CriticZooid(Zooid):
@@ -35,8 +68,10 @@ class CriticZooid(Zooid):
         if kind not in ALLOWED_ACTION_KINDS:
             reasons.append(f"action kind {kind!r} is not in the allowed set")
         confidence = proposal.get("confidence", 0)
-        if not isinstance(confidence, (int, float)) or confidence < MIN_CONFIDENCE:
-            reasons.append(f"confidence {confidence!r} is below {MIN_CONFIDENCE}")
+        if not _is_number(confidence) or not MIN_CONFIDENCE <= confidence <= 1.0:
+            reasons.append(
+                f"confidence {confidence!r} is not in [{MIN_CONFIDENCE}, 1.0]"
+            )
         if kind == "respond" and not str(proposal.get("response_text", "")).strip():
             reasons.append("a respond action needs a non-empty response_text")
         if kind == "move":
@@ -46,7 +81,9 @@ class CriticZooid(Zooid):
                 reasons.append("moving into a hazard is not allowed")
             cost = proposal.get("predicted_energy_cost", 0)
             energy = proposal.get("energy")
-            if isinstance(energy, (int, float)) and cost > energy:
+            if not _is_number(cost) or cost < 0:
+                reasons.append(f"predicted energy cost {cost!r} is invalid")
+            elif _is_number(energy) and cost > energy:
                 reasons.append("predicted energy cost exceeds current energy")
         if kind == "mission":
             if proposal.get("mission") not in {
@@ -59,16 +96,21 @@ class CriticZooid(Zooid):
                 reasons.append("a mission action needs a description")
         if kind == "propose_pr":
             paths = proposal.get("changed_paths") or []
+            if not isinstance(paths, (list, tuple)):
+                reasons.append("changed_paths must be a list of paths")
+                paths = []
             if not paths:
                 reasons.append("a PR proposal needs at least one changed file")
             for path in paths:
-                if path.startswith(".github/workflows/"):
+                if isinstance(path, str) and path.startswith(
+                    ".github/workflows/"
+                ):
                     reasons.append(
                         f"guardian proposals may not touch workflows: {path}"
                     )
-                elif not (path.startswith("docs/") or path == "README.md"):
+                elif not _is_safe_doc_path(path):
                     reasons.append(
-                        f"guardian proposals may only touch docs: {path}"
+                        f"guardian proposals may only touch docs: {path!r}"
                     )
         return reasons
 

@@ -78,6 +78,7 @@ class ChatController:
             return ""
         reply = self.runtime.handle(line)
         self.history.append((line, reply))
+        del self.history[:-200]  # bounded: always-on window, small RAM
         return reply
 
     def greeting(self) -> str:

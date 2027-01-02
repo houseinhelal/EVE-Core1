@@ -16,7 +16,7 @@ Standard library only, zero budget.
 
 from __future__ import annotations
 
-import os
+import math
 import socket
 import stat
 from pathlib import Path
@@ -26,10 +26,11 @@ _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 def authorize_target(host: str, owned_assets: set[str] | None = None) -> dict:
     """The gate every offensive technique must pass first."""
-    owned = {asset.lower() for asset in (owned_assets or set())}
-    if host.lower() in _LOCAL_HOSTS:
+    owned = {asset.strip().lower() for asset in (owned_assets or set())}
+    host = host.strip().lower().strip("[]")
+    if host in _LOCAL_HOSTS:
         return {"allowed": True, "reason": "جهازك المحلي، الاختبار مسموح"}
-    if host.lower() in owned:
+    if host in owned:
         return {"allowed": True,
                 "reason": "أصل معلن إنه بتاعك، الاختبار المصرح مسموح"}
     return {
@@ -48,14 +49,25 @@ def scan_local_services(host: str = "127.0.0.1",
                         owned_assets: set[str] | None = None) -> dict:
     """Which doors are open on your own machine — and should they be?"""
     gate = authorize_target(host, owned_assets)
+    host = str(host).strip().strip("[]")
     if not gate["allowed"]:
         return {"refused": True, "reason": gate["reason"]}
     open_ports = []
+    # "::1" is an authorized local host but needs an AF_INET6 socket;
+    # the default AF_INET socket crashed with gaierror. Invalid ports
+    # crashed with OverflowError instead of being reported.
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
     for port in ports:
-        with socket.socket() as sock:
-            sock.settimeout(0.25)
-            if sock.connect_ex((host, port)) == 0:
-                open_ports.append(port)
+        if not isinstance(port, int) or isinstance(port, bool) \
+                or not 1 <= port <= 65535:
+            continue
+        try:
+            with socket.socket(family) as sock:
+                sock.settimeout(0.25)
+                if sock.connect_ex((host, port)) == 0:
+                    open_ports.append(port)
+        except OSError:
+            continue
     notes = {
         22: "SSH مفتوح: اتأكد إنه بمفتاح مش كلمة سر",
         3306: "MySQL مكشوف: اقفله على الشبكة الداخلية بس",
@@ -80,9 +92,16 @@ def audit_file_permissions(root: str) -> dict:
     if not base.exists():
         return {"error": f"المجلد مش موجود: {root}"}
     risky = []
+    checked = 0
     for path in base.rglob("*"):
-        if path.is_file():
-            mode = path.stat().st_mode
+        if checked >= 5000:
+            break
+        if path.is_file() and not path.is_symlink():
+            checked += 1
+            try:
+                mode = path.stat().st_mode
+            except OSError:
+                continue
             if mode & stat.S_IWOTH:
                 risky.append(str(path))
     return {
@@ -97,14 +116,20 @@ def audit_file_permissions(root: str) -> dict:
 
 def simulate_password_attack(entropy_bits: float) -> dict:
     """How long would an attacker need? Simulation, not an attack."""
+    # Clamp hostile/absurd inputs instead of overflowing or lying.
+    if not math.isfinite(entropy_bits):
+        entropy_bits = 512.0 if entropy_bits > 0 else 0.0
+    entropy_bits = max(0.0, min(512.0, float(entropy_bits)))
     guesses_per_second = 10_000_000_000  # modern offline cracking rig
-    seconds = (2 ** entropy_bits) / guesses_per_second / 2  # average
+    seconds = (2.0 ** entropy_bits) / guesses_per_second / 2  # average
     if seconds < 60:
         human = f"{seconds:.1f} ثانية"
     elif seconds < 3600:
         human = f"{seconds / 60:.1f} دقيقة"
     elif seconds < 86400 * 365:
         human = f"{seconds / 86400:.1f} يوم"
+    elif math.isinf(seconds):
+        human = "أكتر من عمر الكون بمراحل"
     else:
         human = f"{seconds / (86400 * 365):,.0f} سنة"
     return {

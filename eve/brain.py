@@ -20,6 +20,7 @@ Zero budget: standard library only, deterministic by seed.
 
 from __future__ import annotations
 
+import math
 import random
 import statistics
 from dataclasses import dataclass, field
@@ -52,27 +53,37 @@ def simulate_decision(
     simulated futures, not the one that sounds best."""
     if len(options) < 2:
         raise ValueError("a decision needs at least two options")
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 1:
+        raise ValueError("runs must be a positive integer")
+    runs = min(runs, 100_000)  # RAM/time cap for an 8 GB PC
+    for option in options:
+        if not all(math.isfinite(v) for v in (
+                option.benefit, option.cost, option.risk,
+                option.uncertainty)):
+            raise ValueError(f"option {option.name!r} has non-finite scores")
     rng = random.Random(seed)
-    wins = {option.name: 0 for option in options}
-    scores: dict[str, list[float]] = {option.name: [] for option in options}
+    # Keyed by index, not name: two options sharing a name used to
+    # merge into one entry and both report the same win probability.
+    wins = [0] * len(options)
+    scores: list[list[float]] = [[] for _ in options]
     for _ in range(runs):
-        best_name, best_score = None, float("-inf")
-        for option in options:
+        best_index, best_score = 0, float("-inf")
+        for index, option in enumerate(options):
             spread = 1.0 + 4.0 * max(0.0, min(1.0, option.uncertainty))
             benefit = rng.gauss(option.benefit, spread)
             cost = max(0.0, rng.gauss(option.cost, spread / 2))
             # Risk materializes in some futures, not all.
-            risk_hit = rng.random() < (option.risk / 10.0)
+            risk_hit = rng.random() < max(0.0, min(1.0, option.risk / 10.0))
             risk_cost = rng.gauss(option.risk, spread / 2) if risk_hit else 0.0
             score = benefit - 0.6 * cost - risk_cost
-            scores[option.name].append(score)
+            scores[index].append(score)
             if score > best_score:
-                best_name, best_score = option.name, score
-        wins[best_name] += 1
+                best_index, best_score = index, score
+        wins[best_index] += 1
 
-    ranked = sorted(options, key=lambda o: -wins[o.name])
-    winner = ranked[0]
-    win_probability = wins[winner.name] / runs
+    ranked = sorted(range(len(options)), key=lambda i: -wins[i])
+    winner = options[ranked[0]]
+    win_probability = wins[ranked[0]] / runs
     blind_spots = [
         f"'{o.name}': عدم يقين {o.uncertainty:.0%} — المحاكاة "
         "بتخمّن في الحتت اللي المعرفة ناقصة فيها"
@@ -85,14 +96,12 @@ def simulate_decision(
         )
     option_rows = [
         {
-            "name": o.name,
-            "win_probability": round(wins[o.name] / runs, 4),
-            "median_score": round(statistics.median(scores[o.name]), 2),
-            "worst_decile": round(
-                sorted(scores[o.name])[runs // 10], 2
-            ),
+            "name": options[i].name,
+            "win_probability": round(wins[i] / runs, 4),
+            "median_score": round(statistics.median(scores[i]), 2),
+            "worst_decile": round(sorted(scores[i])[runs // 10], 2),
         }
-        for o in ranked
+        for i in ranked
     ]
     losers = ", ".join(
         f"'{row['name']}' ({row['win_probability']:.0%})"

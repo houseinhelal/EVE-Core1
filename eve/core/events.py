@@ -7,7 +7,9 @@ and subscribe to typed events on the Neural Bus.
 
 from __future__ import annotations
 
+import json
 import uuid
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -53,9 +55,22 @@ class Event:
             raise ValueError("event source must be a non-empty string")
         if not isinstance(self.payload, dict):
             raise TypeError("event payload must be a dict")
-        # Defensive copy: the event is frozen, its payload must not be
-        # mutated through a reference the caller kept.
-        object.__setattr__(self, "payload", dict(self.payload))
+        # Defensive DEEP copy: the event is frozen, so its payload
+        # must not be mutated through a nested reference the caller
+        # kept (a shallow copy leaked nested dicts/lists).
+        payload = deepcopy(self.payload)
+        # Every event is persisted as JSON. Reject unserializable or
+        # non-finite values here, at creation, instead of crashing
+        # mid-cycle in the persistence handler after earlier Zooids
+        # already reacted (which left a half-recorded cycle), or
+        # silently writing invalid JSON (NaN/Infinity).
+        try:
+            json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise TypeError(
+                f"event payload must be JSON-serializable: {error}"
+            ) from error
+        object.__setattr__(self, "payload", payload)
 
     def derive(
         self,
@@ -76,7 +91,7 @@ class Event:
             "id": self.id,
             "type": self.type.value,
             "source": self.source,
-            "payload": dict(self.payload),
+            "payload": deepcopy(self.payload),
             "correlation_id": self.correlation_id,
             "timestamp": self.timestamp,
         }

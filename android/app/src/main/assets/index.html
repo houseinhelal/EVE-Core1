@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#081c2c">
-<title>EVE — واجهة الموبايل</title>
+<meta name="theme-color" content="#f7f7f5">
+<title>EVE — مساعد حسين</title>
 <style>
 :root{
-  --bg:#081c2c; --bg2:#0b2438; --surface:#102f47; --surface2:#173d57;
-  --ink:#f4f1ea; --muted:#a9c0d1; --faint:#7e9bb0;
-  --gold:#e0a458; --gold-ink:#0f2a3d; --gold-soft:#ffd9a0;
-  --ok:#4caf7d; --bad:#e05858; --wait:#e0a458;
-  --line:rgba(224,164,88,.22); --line-soft:rgba(255,255,255,.10);
-  --radius:18px; --tap:48px;
+  --bg:#f7f7f5; --panel:#fff; --sidebar:#17191c; --sidebar2:#22262b;
+  --ink:#1c1e20; --muted:#6b7280; --muted-dark:#a7adb5;
+  --accent:#b7791f; --accent-soft:#f5e8cf; --user-bubble:#efede8;
+  --ok:#2e9e5b; --bad:#c0392b; --wait:#b7791f;
+  --line:#e5e2da; --line-dark:rgba(255,255,255,.12);
+  --radius:16px; --tap:48px;
   --safe-t:env(safe-area-inset-top,0px); --safe-b:env(safe-area-inset-bottom,0px);
   --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
 }
@@ -21,210 +21,301 @@ html{-webkit-text-size-adjust:100%}
 body{
   margin:0; min-height:100dvh; display:flex; flex-direction:column;
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic",Tahoma,sans-serif;
-  font-size:16px; line-height:1.7; color:var(--ink);
-  background:
-    radial-gradient(120% 55% at 50% -5%,#1d4e6b 0%,rgba(29,78,107,0) 60%),
-    linear-gradient(180deg,var(--bg2),var(--bg) 45%);
+  font-size:16px; line-height:1.7; color:var(--ink); background:var(--bg);
   padding-left:var(--safe-l); padding-right:var(--safe-r);
 }
-button,input{font:inherit}
+button,input,textarea{font:inherit}
 button{cursor:pointer;-webkit-tap-highlight-color:transparent}
-button:active{transform:translateY(1px)}
-button:disabled{opacity:.5;cursor:default;transform:none}
-:focus-visible{outline:3px solid var(--gold-soft);outline-offset:2px;border-radius:8px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
 .hidden{display:none!important}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.avatar{width:34px;height:34px;flex:none;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;font-weight:800;font-size:12px;
+  letter-spacing:.5px;color:#2a1c05;
+  background:radial-gradient(circle at 35% 30%,#ffd9a0,#e0a458)}
 
-/* ---------- header: identity + real status ---------- */
+/* ---------- header ---------- */
 header{
-  position:sticky;top:0;z-index:20;
-  padding:calc(12px + var(--safe-t)) 16px 12px;
-  background:linear-gradient(180deg,rgba(8,28,44,.97),rgba(8,28,44,.88));
-  border-bottom:1px solid var(--line-soft);backdrop-filter:blur(8px);
+  position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;
+  padding:calc(10px + var(--safe-t)) 14px 10px;
+  background:rgba(247,247,245,.96);border-bottom:1px solid var(--line);
+  backdrop-filter:blur(8px);
 }
-.brand{display:flex;align-items:center;gap:13px;max-width:640px;margin:0 auto}
-.core-wrap{position:relative;flex:0 0 auto;width:58px;height:58px}
-.core{
-  position:absolute;inset:7px;border-radius:50%;
-  background:radial-gradient(circle at 38% 32%,var(--gold-soft),var(--gold) 68%);
-  color:var(--gold-ink);display:flex;align-items:center;justify-content:center;
-  font-weight:800;font-size:15px;letter-spacing:.06em;
-  box-shadow:0 0 26px rgba(224,164,88,.45);
-  animation:corePulse 3.2s ease-in-out infinite;
-}
-.orbit{position:absolute;inset:0;border:1px solid rgba(224,164,88,.35);border-radius:50%;
-  animation:orbitSpin 14s linear infinite}
-.orbit i{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--gold-soft);
-  box-shadow:0 0 8px rgba(255,217,160,.9)}
-.orbit i:nth-child(1){top:-3px;right:50%}
-.orbit i:nth-child(2){bottom:6px;left:2px;width:5px;height:5px;opacity:.75}
-.orbit i:nth-child(3){bottom:2px;right:7px;width:4px;height:4px;opacity:.55}
-@keyframes corePulse{50%{box-shadow:0 0 40px rgba(224,164,88,.75);transform:scale(1.04)}}
-@keyframes orbitSpin{to{transform:rotate(360deg)}}
-.brand-text{min-width:0}
-h1{font-size:19px;line-height:1.35;margin:0;font-weight:800}
-.sub{color:var(--muted);font-size:12.5px;line-height:1.65;margin-top:2px}
-.status-row{display:flex;flex-wrap:wrap;gap:7px;max-width:640px;margin:11px auto 0}
-.pill{
-  display:inline-flex;align-items:center;gap:7px;min-height:32px;
-  padding:4px 11px;border-radius:999px;font-size:12px;line-height:1.5;
-  background:rgba(255,255,255,.05);border:1px solid var(--line-soft);color:var(--muted);
-}
-.pill::before{content:"";flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:var(--faint)}
-.pill.ok{color:#cdeedd;border-color:rgba(76,175,125,.45)} .pill.ok::before{background:var(--ok)}
-.pill.bad{color:#ffd7d7;border-color:rgba(224,88,88,.5)} .pill.bad::before{background:var(--bad)}
-.pill.wait{color:#ffe6c4;border-color:rgba(224,164,88,.5)}
-.pill.wait::before{background:var(--wait);animation:dotBlink 1.4s ease-in-out infinite}
-@keyframes dotBlink{50%{opacity:.3}}
+.icon-btn{flex:none;width:42px;height:42px;border-radius:50%;border:0;
+  background:none;color:var(--ink);display:flex;align-items:center;justify-content:center}
+.icon-btn:active{background:var(--user-bubble)}
+.icon-btn svg{width:21px;height:21px}
+.head-title{min-width:0}
+.head-title b{font-size:16.5px;line-height:1.3}
+#headStatus{color:var(--muted);font-size:12px;line-height:1.5;
+  display:flex;align-items:center;gap:6px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+#headDot{width:8px;height:8px;border-radius:50%;background:var(--wait);flex:none}
+#headDot.ok{background:var(--ok)} #headDot.bad{background:var(--bad)}
+.head-actions{margin-inline-start:auto;display:flex;gap:2px}
 
-/* ---------- banners ---------- */
-main{flex:1;width:100%;max-width:640px;margin:0 auto;display:flex;flex-direction:column}
+/* ---------- drawer: history + settings ---------- */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30}
+aside{
+  position:fixed;inset-block:0;inset-inline-start:0;z-index:40;
+  width:min(310px,88vw);background:var(--sidebar);color:#f2f3f4;
+  display:flex;flex-direction:column;gap:10px;overflow-y:auto;
+  padding:calc(16px + var(--safe-t)) 12px calc(16px + var(--safe-b));
+  transform:translateX(105%);transition:transform .25s;
+  box-shadow:0 0 44px rgba(0,0,0,.4);
+}
+aside.open{transform:none}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px}
+.brand b{font-size:17px}
+.brand .sub{color:var(--muted-dark);font-size:11.5px;line-height:1.6}
+#new-chat{display:flex;align-items:center;gap:9px;width:100%;text-align:start;
+  background:transparent;color:#f2f3f4;border:1px solid var(--line-dark);
+  border-radius:12px;padding:12px 13px;font-size:14.5px;font-weight:700;min-height:var(--tap)}
+#new-chat:active{background:var(--sidebar2)}
+#new-chat svg{width:17px;height:17px;flex:none}
+.side-label{color:var(--muted-dark);font-size:11.5px;padding:8px 8px 0}
+#history{display:flex;flex-direction:column;gap:2px}
+.hist-item{display:flex;align-items:center;gap:4px;border-radius:10px;padding:2px 4px 2px 2px}
+.hist-item.active{background:var(--sidebar2)}
+.hist-open{flex:1;min-width:0;background:none;border:0;color:#e8eaec;
+  text-align:start;padding:10px 8px;font-size:13.5px;line-height:1.5;min-height:44px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:8px}
+.hist-del{flex:none;background:none;border:0;color:var(--muted-dark);
+  width:36px;height:44px;border-radius:8px;font-size:16px}
+.hist-empty{color:var(--muted-dark);font-size:13px;line-height:1.9;padding:8px}
+.side-note{color:var(--muted-dark);font-size:11.5px;line-height:1.8;padding:0 8px}
+.side-foot{border-top:1px solid var(--line-dark);padding-top:12px;margin-top:auto;
+  display:flex;flex-direction:column;gap:9px}
+#memory-indicator{color:var(--muted-dark);font-size:12px;line-height:1.85;padding:0 8px}
+#memory-indicator b{color:#e8eaec}
+.pill{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.6;
+  color:var(--muted-dark);padding:2px 8px}
+.pill::before{content:"";flex:0 0 auto;width:8px;height:8px;border-radius:50%;background:#6b7280}
+.pill.ok{color:#bfe6cf}.pill.ok::before{background:var(--ok)}
+.pill.bad{color:#ffc9c0}.pill.bad::before{background:var(--bad)}
+.pill.wait{color:#ffe6c4}.pill.wait::before{background:var(--wait)}
+.side-btn{display:flex;align-items:center;gap:9px;width:100%;text-align:start;
+  background:none;border:0;color:#e8eaec;border-radius:10px;
+  padding:11px 10px;font-size:14px;min-height:var(--tap)}
+.side-btn:active{background:var(--sidebar2)}
+
+/* ---------- main / banners ---------- */
+main{flex:1;width:100%;max-width:680px;margin:0 auto;display:flex;flex-direction:column}
 #banner,#queueBanner{
   margin:14px 14px 0;padding:12px 15px;border-radius:14px;
-  font-size:14px;line-height:1.75;background:var(--surface);
-  border:1px solid var(--line);border-inline-start:4px solid var(--gold);
+  font-size:14px;line-height:1.8;background:var(--panel);
+  border:1px solid var(--line);border-inline-start:4px solid var(--accent);
 }
 #banner.ok{border-inline-start-color:var(--ok)}
 #banner.bad{border-inline-start-color:var(--bad)}
-#queueBanner{border-inline-start-color:var(--wait);background:rgba(224,164,88,.10);color:#ffe6c4}
+#queueBanner{border-inline-start-color:var(--wait);background:#fdf6e3;color:#5c430a}
 
 /* ---------- pairing card ---------- */
 .card{
-  margin:14px;padding:20px 18px;background:rgba(11,36,56,.92);
-  border:1px solid var(--line);border-radius:var(--radius);
-  box-shadow:0 14px 34px rgba(0,0,0,.28);
+  margin:16px 14px;padding:22px 19px;background:var(--panel);
+  border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 10px 30px rgba(0,0,0,.06);
 }
-.card h2{font-size:17px;margin:0 0 8px;color:var(--gold-soft)}
-.card p,.card ol{margin:0 0 8px;font-size:14.5px;color:#cfe0ea;line-height:1.85}
+.card .avatar{width:52px;height:52px;font-size:16px;margin-bottom:14px}
+.card h2{font-size:19px;margin:0 0 8px}
+.card p,.card ol{margin:0 0 8px;font-size:14.5px;color:#3f454b;line-height:1.9}
 .card ol{padding-inline-start:22px}
-.card label{display:block;font-size:13.5px;color:var(--muted);margin:14px 0 6px}
+.card label{display:block;font-size:13.5px;color:var(--muted);margin:16px 0 6px}
 .card input{
-  width:100%;min-height:var(--tap);border:1px solid var(--line-soft);border-radius:12px;
+  width:100%;min-height:52px;border:1px solid var(--line);border-radius:12px;
   padding:12px 14px;font-size:16px;direction:ltr;text-align:left;
-  background:#f7f3ea;color:#12283a;
+  background:var(--bg);color:var(--ink);
 }
-.card input::placeholder{color:#8a97a3}
+.card input::placeholder{color:#9aa1a9}
 .primary{
   width:100%;min-height:52px;margin-top:18px;border:0;border-radius:999px;
-  background:linear-gradient(180deg,var(--gold-soft),var(--gold));
-  color:var(--gold-ink);font-weight:800;font-size:16px;
-  box-shadow:0 8px 20px rgba(224,164,88,.25);
+  background:#1c1e20;color:#fff;font-weight:800;font-size:16px;
 }
 #pairError{margin:12px 0 0;padding:10px 13px;border-radius:12px;font-size:14px;
-  color:#ffd7d7;background:rgba(224,88,88,.13);border:1px solid rgba(224,88,88,.45)}
+  color:#7c241a;background:#fdecea;border:1px solid #eec2bb}
 
 /* ---------- chat ---------- */
-#chat{flex:1;padding:16px 14px 8px;display:flex;flex-direction:column;gap:10px}
-#chat:empty::after{
-  content:"لسه مفيش رسايل هنا. اكتب أول رسالة تحت، وEVE هترد عليك من الكمبيوتر.";
-  align-self:center;text-align:center;color:var(--faint);font-size:13.5px;
-  line-height:1.8;padding:26px 18px;max-width:320px;
-}
-.msg{
-  position:relative;max-width:87%;padding:11px 14px 9px;border-radius:18px;
-  border-end-start-radius:6px;background:var(--surface2);color:var(--ink);
-  font-size:15.5px;line-height:1.8;white-space:pre-wrap;word-break:break-word;
-  box-shadow:0 4px 14px rgba(0,0,0,.20);align-self:flex-end;
-}
-.msg::before{content:"EVE";display:block;font-size:11px;font-weight:800;
-  letter-spacing:.05em;color:var(--gold-soft);margin-bottom:2px}
-.msg.me{
-  align-self:flex-start;border-radius:18px;border-end-end-radius:6px;
-  background:linear-gradient(180deg,var(--gold-soft),var(--gold));color:var(--gold-ink);
-  font-weight:600;
-}
-.msg.me::before{content:"حسين";color:rgba(15,42,61,.65)}
-.state{display:block;font-size:11.5px;line-height:1.6;opacity:.78;margin-top:5px;font-weight:400}
-
-/* approval cards: styling only — rendered only if the central brain sends one */
+#empty{text-align:center;padding:8vh 22px 10px}
+#empty .avatar{width:56px;height:56px;font-size:17px;margin:0 auto 16px}
+#empty h2{font-size:24px;margin:0 0 8px}
+#empty p{color:var(--muted);margin:0 auto 22px;line-height:1.9;max-width:420px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:9px;justify-content:center}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;
+  padding:11px 17px;font-size:14px;color:var(--ink);min-height:44px}
+.chip:active{border-color:var(--accent)}
+#chat{flex:1;padding:20px 16px 10px;display:flex;flex-direction:column;gap:20px}
+.msg{line-height:1.95;font-size:15.5px;white-space:pre-wrap;word-break:break-word}
+.msg.me{align-self:flex-start;background:var(--user-bubble);max-width:86%;
+  border-radius:20px;border-start-start-radius:6px;padding:11px 16px}
+.msg.eve{align-self:stretch;padding:0 2px}
+.msg .who{display:block;font-size:11.5px;font-weight:800;color:var(--accent);
+  margin-bottom:3px;letter-spacing:.3px}
+.state{display:block;font-size:11.5px;line-height:1.6;color:var(--muted);margin-top:5px}
+.msg .files{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.msg .file-tag{background:#fff;border:1px solid var(--line);border-radius:999px;
+  padding:3px 11px;font-size:12px;color:var(--muted)}
 .msg.approval,.approval-card{
-  align-self:stretch;max-width:100%;white-space:normal;
-  background:rgba(224,164,88,.10);border:1px solid rgba(224,164,88,.55);
-  border-inline-start:4px solid var(--gold);border-radius:16px;padding:15px 16px;
+  align-self:stretch;white-space:normal;background:#fdf6e3;
+  border:1.5px solid var(--wait);border-radius:var(--radius);padding:15px 17px;
 }
-.approval-card h3{margin:0 0 6px;font-size:15.5px;color:var(--gold-soft)}
-.approval-card p{margin:0 0 12px;font-size:14.5px;line-height:1.8}
+.approval-card h3{margin:0 0 6px;font-size:15.5px}
+.approval-card p{margin:0 0 12px;font-size:14.5px;line-height:1.85}
 .approval-actions{display:flex;gap:9px;flex-wrap:wrap}
 .approval-actions button{min-height:var(--tap);flex:1 1 130px;border-radius:999px;
   border:1px solid var(--line);padding:10px 16px;font-weight:800;font-size:14.5px;
-  background:var(--gold);color:var(--gold-ink)}
+  background:#1c1e20;color:#fff}
 .approval-actions button.secondary{background:transparent;color:var(--ink)}
 
-/* ---------- typing / progress ---------- */
+/* ---------- typing ---------- */
 #typing{
-  align-self:flex-end;display:flex;align-items:center;gap:9px;
-  margin:2px 14px 8px;padding:10px 15px;border-radius:999px;
-  background:var(--surface2);color:var(--muted);font-size:13.5px;width:fit-content;
+  align-self:flex-start;display:flex;align-items:center;gap:9px;
+  margin:2px 16px 10px;color:var(--muted);font-size:13.5px;width:fit-content;
 }
 #typing .dots{display:inline-flex;gap:4px}
-#typing .dots i{width:7px;height:7px;border-radius:50%;background:var(--gold-soft);
+#typing .dots i{width:7px;height:7px;border-radius:50%;background:var(--accent);
   animation:typingBounce 1.2s ease-in-out infinite}
 #typing .dots i:nth-child(2){animation-delay:.15s}
 #typing .dots i:nth-child(3){animation-delay:.3s}
 @keyframes typingBounce{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-4px);opacity:1}}
 
-/* ---------- quick prompts + composer ---------- */
-.quick{display:flex;flex-wrap:wrap;gap:8px;padding:8px 14px 2px}
-.quick button{
-  min-height:44px;background:rgba(23,61,87,.85);color:var(--ink);
-  border:1px solid var(--line);border-radius:999px;padding:9px 15px;font-size:13.5px;
+/* ---------- quick actions sheet ---------- */
+#quick{
+  position:fixed;inset-inline:12px;bottom:calc(12px + var(--safe-b));z-index:45;
+  max-width:656px;margin:0 auto;background:var(--panel);
+  border:1px solid var(--line);border-radius:20px;padding:14px;
+  box-shadow:0 20px 50px rgba(0,0,0,.18);
 }
+#quick h3{margin:2px 6px 4px;font-size:15px}
+#quick .menu-note{color:var(--muted);font-size:12.5px;line-height:1.8;margin:0 6px 10px}
+#quick .quick-grid{display:flex;flex-direction:column}
+#quick button{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  width:100%;text-align:start;background:none;border:0;border-radius:12px;
+  padding:13px 11px;font-size:14.5px;color:var(--ink);min-height:var(--tap)}
+#quick button:active{background:var(--bg)}
+#quick button .go{color:var(--muted);font-size:12px;flex:none}
+
+/* ---------- composer ---------- */
+.composer-wrap{
+  position:sticky;bottom:0;z-index:20;width:100%;max-width:680px;margin:0 auto;
+  padding:6px 12px calc(10px + var(--safe-b));
+  background:linear-gradient(0deg,var(--bg) 82%,rgba(247,247,245,0));
+}
+#notice{display:flex;gap:10px;align-items:flex-start;background:#fdf6e3;
+  border:1px solid #e3c98a;border-radius:12px;padding:10px 14px;
+  font-size:13.5px;line-height:1.8;color:#5c430a;margin-bottom:10px}
+#notice button{background:none;border:0;font-size:18px;color:#5c430a;flex:none;
+  width:32px;height:32px}
+#attachments{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.att{display:flex;align-items:center;gap:9px;background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:7px 11px;max-width:100%}
+.att img{width:40px;height:40px;object-fit:cover;border-radius:8px;flex:none}
+.att .att-icon{width:40px;height:40px;flex:none;border-radius:8px;
+  background:var(--accent-soft);display:flex;align-items:center;
+  justify-content:center;color:var(--accent)}
+.att .att-icon svg{width:19px;height:19px}
+.att .att-name{font-size:13px;font-weight:700;max-width:190px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att .att-note{font-size:11.5px;color:var(--muted);line-height:1.6}
+.att .att-del{background:none;border:0;color:var(--muted);font-size:17px;flex:none;
+  width:36px;height:40px}
 .bar{
-  position:sticky;bottom:0;z-index:20;display:flex;gap:9px;align-items:center;
-  width:100%;max-width:640px;margin:0 auto;
-  padding:12px 14px calc(12px + var(--safe-b));
-  background:linear-gradient(0deg,rgba(8,28,44,.98) 78%,rgba(8,28,44,0));
+  display:flex;gap:4px;align-items:flex-end;background:var(--panel);
+  border:1px solid var(--line);border-radius:26px;padding:6px 8px;
+  box-shadow:0 6px 24px rgba(0,0,0,.07);
 }
-.bar input{
-  flex:1;min-width:0;min-height:52px;border:1px solid var(--line-soft);
-  border-radius:999px;padding:13px 18px;font-size:16px;background:#f7f3ea;color:#12283a;
+.bar:focus-within{border-color:#c9c2b2}
+.bar textarea{
+  flex:1;min-width:0;resize:none;border:0;outline:none;background:none;
+  padding:10px 7px;font-size:16px;line-height:1.6;max-height:130px;color:var(--ink);
 }
-.bar input::placeholder{color:#8a97a3}
-.bar button{
-  flex:0 0 auto;min-height:52px;min-width:84px;border:0;border-radius:999px;
-  padding:13px 20px;background:linear-gradient(180deg,var(--gold-soft),var(--gold));
-  color:var(--gold-ink);font-weight:800;font-size:15.5px;
-  box-shadow:0 8px 20px rgba(224,164,88,.25);
+.bar textarea::placeholder{color:#9aa1a9}
+.bar .icon-btn{width:42px;height:42px;color:var(--muted)}
+.bar .icon-btn svg{width:20px;height:20px}
+#mic-btn.listening{background:#fde8e4;color:var(--bad);
+  animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px rgba(192,57,43,.14)}}
+#sendBtn{
+  flex:none;width:42px;height:42px;border:0;border-radius:50%;
+  background:#1c1e20;color:#fff;display:flex;align-items:center;justify-content:center;
 }
-.foot{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;width:100%;max-width:640px;margin:0 auto;
-  padding:2px 14px calc(14px + var(--safe-b))}
-.foot button{
-  min-height:44px;background:transparent;border:1px solid var(--line-soft);
-  color:var(--muted);border-radius:999px;padding:9px 17px;font-size:13px;
-}
-@media (min-width:560px){ .msg{max-width:76%} }
+#sendBtn svg{width:18px;height:18px}
+#sendBtn:disabled{background:#d8d5cd}
+.composer-hint{text-align:center;color:var(--muted);font-size:11px;
+  margin-top:8px;line-height:1.7}
 @media (prefers-reduced-motion:reduce){
-  .core,.orbit,.pill.wait::before,#typing .dots i{animation:none}
-  button:active{transform:none}
+  #typing .dots i,#mic-btn.listening{animation:none}
+  aside{transition:none}
 }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">
-    <div class="core-wrap" aria-hidden="true">
-      <div class="orbit"><i></i><i></i><i></i></div>
-      <div class="core">EVE</div>
-    </div>
-    <div class="brand-text">
-      <h1>EVE على موبايلك يا حسين</h1>
-      <div class="sub">الموبايل واجهة بس — العقل الواحد على الكمبيوتر. مفيش ردود من الموبايل نفسه، كل رد جاي من EVE على الكمبيوتر.</div>
+  <button id="menu-btn" class="icon-btn" type="button"
+    aria-label="افتح سجل المحادثات والإعدادات"
+    aria-expanded="false" aria-controls="sidebar">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <div class="head-title"><b>EVE</b>
+    <div id="headStatus" role="status" aria-live="polite">
+      <span id="headDot" aria-hidden="true"></span>
+      <span id="headStatusText">بفحص الاتصال…</span>
     </div>
   </div>
-  <div class="status-row" aria-label="حالة الاتصال">
-    <span class="pill wait" id="stConn">الربط: بفحص الاتصال…</span>
-    <span class="pill wait" id="stBrain">العقل المركزي على الكمبيوتر: بفحص…</span>
-    <span class="pill" id="stVoice" title="واجهة الموبايل دي مفيهاش صوت؛ الصوت بيشتغل من EVE على الكمبيوتر">الصوت: على الكمبيوتر، مش في واجهة الموبايل</span>
-    <span class="pill ok" id="stQueue">مفيش رسايل مستنية</span>
+  <div class="head-actions">
+    <button id="quick-btn" class="icon-btn" type="button"
+      aria-label="أوامر سريعة" aria-haspopup="true"
+      aria-expanded="false" aria-controls="quick">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5z"/></svg>
+    </button>
+    <button id="new-chat-top" class="icon-btn" type="button"
+      aria-label="محادثة جديدة">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+    </button>
   </div>
 </header>
+
+<div id="scrim" class="hidden"></div>
+<aside id="sidebar" aria-label="سجل المحادثات والإعدادات">
+  <div class="brand">
+    <div class="avatar" aria-hidden="true">EVE</div>
+    <div><b>EVE</b>
+      <div class="sub">الموبايل واجهة بس — الردود والذاكرة من EVE على الكمبيوتر</div>
+    </div>
+  </div>
+  <button id="new-chat" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+    محادثة جديدة
+  </button>
+  <div class="side-label">المحادثات</div>
+  <nav id="history" aria-label="محادثات سابقة"></nav>
+  <div class="side-note">مسح محادثة من هنا بيشيلها من قائمة الموبايل بس،
+    وسجلها على الكمبيوتر بيفضل زي ما هو.</div>
+
+  <div class="side-foot">
+    <div class="side-label">الإعدادات والحالة</div>
+    <div id="memory-indicator" role="status" aria-live="polite">
+      الذاكرة والسياق: <b>بتحقق…</b></div>
+    <span class="pill wait" id="stConn">الربط: بفحص الاتصال…</span>
+    <span class="pill wait" id="stBrain">EVE على الكمبيوتر: بفحص…</span>
+    <span class="pill" id="stVoice">الصوت: بفحص…</span>
+    <span class="pill ok" id="stQueue">مفيش رسايل مستنية</span>
+    <div class="side-note" id="attach-note">المرفقات: نص الملفات النصية
+      بيتبعت مع رسالتك، والصور بيوصل اسمها وحجمها بس لحد ما EVE
+      تقدر تشوف محتواها. لو زرار الإرفاق ما فتحش اختيار ملفات في
+      التطبيق، دي حدود نافذة الأندرويد الحالية.</div>
+    <button id="syncBtn" type="button" class="side-btn hidden">زامن الرسايل المستنية</button>
+    <button id="unpairBtn" type="button" class="side-btn hidden">فك الربط</button>
+  </div>
+</aside>
 
 <main>
   <div id="banner" role="status" aria-live="polite">بفحص الاتصال…</div>
   <div id="queueBanner" class="hidden" role="status" aria-live="polite"></div>
 
   <section id="pairCard" class="card hidden" aria-labelledby="pairTitle">
-    <h2 id="pairTitle">ربط الموبايل بـEVE على الكمبيوتر</h2>
+    <div class="avatar" aria-hidden="true">EVE</div>
+    <h2 id="pairTitle">اربط الموبايل بـEVE على الكمبيوتر</h2>
     <ol>
       <li>شغّل EVE على الكمبيوتر وافتح «ربط الموبايل» عشان يظهر كود الربط وعنوان الكمبيوتر.</li>
       <li>الموبايل والكمبيوتر لازم يكونوا على نفس شبكة الواي فاي.</li>
@@ -238,104 +329,299 @@ main{flex:1;width:100%;max-width:640px;margin:0 auto;display:flex;flex-direction
     <p id="pairError" class="hidden" role="alert"></p>
   </section>
 
+  <section id="empty" class="hidden">
+    <div class="avatar" aria-hidden="true">EVE</div>
+    <h2>أهلًا يا حسين، أنا EVE</h2>
+    <p>كلمني بالمصري زي ما بتتكلم، وأنا أرد عليك من EVE على الكمبيوتر.</p>
+    <div class="chips">
+      <button class="chip" type="button" data-msg="ايه مهامي">ايه مهامي</button>
+      <button class="chip" type="button" data-msg="اعملي خطة لهدفي">اعملي خطة لهدفي</button>
+      <button class="chip" type="button" data-msg="طقس القاهرة">طقس القاهرة</button>
+      <button class="chip" type="button" data-msg="الدولار بكام">الدولار بكام</button>
+    </div>
+  </section>
+
   <div id="chat" aria-label="المحادثة مع EVE" aria-live="polite"></div>
 
   <div id="typing" class="hidden" role="status" aria-live="polite">
     <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <span>EVE بتفكر على الكمبيوتر…</span>
   </div>
-
-  <div id="quick" class="quick hidden" aria-label="أوامر سريعة">
-    <button type="button" data-msg="ايه مهامي">ايه مهامي</button>
-    <button type="button" data-msg="اعملي خطة لهدفي">اعملي خطة لهدفي</button>
-    <button type="button" data-msg="طقس القاهرة">طقس القاهرة</button>
-    <button type="button" data-msg="الدولار بكام">الدولار بكام</button>
-    <button type="button" data-msg="افحصي كل الأدوات">افحصي كل الأدوات</button>
-  </div>
 </main>
 
-<div id="bar" class="bar hidden">
-  <label class="sr-only" for="in">رسالتك لـEVE</label>
-  <input id="in" placeholder="كلم EVE بالمصري…" autocomplete="off" enterkeyhint="send">
-  <button id="sendBtn" type="button">ابعت</button>
+<div id="quick" class="hidden" role="menu" aria-label="أوامر سريعة">
+  <h3>أوامر سريعة</h3>
+  <p class="menu-note">اختياري — كل أمر بيتبعت كرسالة لـEVE على الكمبيوتر،
+    وتقدر تطلب أي حاجة بالكلام في الشات. الموبايل للمحادثة بس،
+    مش تنفيذ أوامر على الكمبيوتر.</p>
+  <div class="quick-grid">
+    <button type="button" data-msg="ايه مهامي"><span>ايه مهامي</span><span class="go">إرسال</span></button>
+    <button type="button" data-msg="اعملي خطة لهدفي"><span>اعملي خطة لهدفي</span><span class="go">إرسال</span></button>
+    <button type="button" data-msg="طقس القاهرة"><span>طقس القاهرة</span><span class="go">إرسال</span></button>
+    <button type="button" data-msg="الدولار بكام"><span>الدولار بكام</span><span class="go">إرسال</span></button>
+    <button type="button" data-msg="افحصي كل الأدوات"><span>افحصي كل الأدوات</span><span class="go">إرسال</span></button>
+  </div>
 </div>
 
-<div class="foot">
-  <button id="syncBtn" type="button" class="hidden">زامن الرسايل المستنية</button>
-  <button id="unpairBtn" type="button" class="hidden">فك الربط</button>
+<div id="bar" class="composer-wrap hidden">
+  <div id="notice" class="hidden" role="status" aria-live="polite">
+    <span id="notice-text"></span>
+    <button id="notice-close" type="button" aria-label="اقفل التنبيه">×</button>
+  </div>
+  <div id="attachments" aria-label="المرفقات"></div>
+  <div class="bar">
+    <button class="icon-btn" id="attach-btn" type="button"
+      aria-label="ارفق ملف أو صورة">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <input id="attach-input" type="file" multiple class="hidden"
+      accept="image/*,.txt,.md,.csv,.json,.log,.py,.js,.ts,.html,.css,.xml,.yml,.yaml,.ini,.cfg,.sh,.bat">
+    <label class="sr-only" for="in">رسالتك لـEVE</label>
+    <textarea id="in" rows="1" placeholder="كلم EVE بالمصري…"
+      autocomplete="off" enterkeyhint="send"></textarea>
+    <button class="icon-btn" id="mic-btn" type="button"
+      aria-label="اتكلم بدل ما تكتب" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button id="sendBtn" type="button" aria-label="ابعت الرسالة لـEVE" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+    </button>
+  </div>
+  <div class="composer-hint">EVE ممكن تغلط، راجع الحاجات المهمة</div>
 </div>
 
 <script>"use strict";
 /* Thin client ONLY: no brain, no template replies on the phone.
    Every EVE reply comes from the central API on the PC. When the PC
-   is unreachable, messages queue locally and say so honestly. */
-var CONV = "main";
+   is unreachable, messages queue locally and say so honestly.
+   Conversations are real server-side contexts (conversation_id);
+   the phone keeps only the list of ids/titles. */
 var LS_CONN = "eve_central_conn", LS_QUEUE = "eve_central_queue";
+var LS_CONVS = "eve_ui_conversations_android_v1";
 var chatEl = document.getElementById("chat");
 var banner = document.getElementById("banner");
 var rendered = {};
 var pendingBubbles = {};
 var syncing = false;
+var attachments = [];
+var convStore = {active: "main",
+  list: [{id: "main", title: "المحادثة الرئيسية", updated: 0}]};
+try {
+  var savedConvs = JSON.parse(localStorage.getItem(LS_CONVS) || "null");
+  if (savedConvs && Array.isArray(savedConvs.list) && savedConvs.list.length)
+    convStore = savedConvs;
+} catch(e) {}
+var CONV = convStore.active || "main";
 /* Presentation state only: mirrors real connection/queue variables below.
    No brain, model or voice logic lives on the phone. */
 var connState = "checking"; /* checking | ok | bad | unpaired */
 var typingCount = 0;
+function $(id){ return document.getElementById(id); }
 function setPill(id, text, kind){
-  var el = document.getElementById(id); if (!el) return;
+  var el = $(id); if (!el) return;
   el.textContent = text; el.className = "pill" + (kind ? " " + kind : "");
+}
+function updateMemoryIndicator(){
+  var el = $("memory-indicator"); if (!el) return;
+  var count = chatEl.querySelectorAll(".msg").length;
+  var q = loadQueue().length;
+  el.textContent = "";
+  el.appendChild(document.createTextNode("الذاكرة والسياق: "));
+  var b = document.createElement("b");
+  b.textContent = loadConn() ?
+    "الذاكرة والردود من الكمبيوتر" : "مش مربوط بالكمبيوتر";
+  el.appendChild(b);
+  el.appendChild(document.createTextNode(
+    " • سياق المحادثة دي: " + count + " رسالة" +
+    (q ? " • " + q + " مستنية المزامنة" : "")));
 }
 function updateStatus(){
   var conn = loadConn(), q = loadQueue();
   if (!conn) connState = "unpaired";
   else if (connState === "unpaired") connState = "checking";
   var offline = ("onLine" in navigator) && !navigator.onLine;
-  if (!conn) setPill("stConn", "الربط: مش مربوط", "bad");
-  else if (offline) setPill("stConn", "الربط: الموبايل أوفلاين", "bad");
-  else if (connState === "ok") setPill("stConn", "الربط: متصل بالكمبيوتر", "ok");
-  else if (connState === "bad") setPill("stConn", "الربط: الكمبيوتر مش بيرد", "bad");
-  else setPill("stConn", "الربط: بفحص الاتصال…", "wait");
-  /* "Model" here is the central brain on the PC; the phone has none. */
-  if (!conn) setPill("stBrain", "العقل المركزي: مش مربوط", "bad");
-  else if (connState === "ok") setPill("stBrain", "العقل المركزي على الكمبيوتر: بيرد", "ok");
-  else if (connState === "bad") setPill("stBrain", "العقل المركزي على الكمبيوتر: مش متاح دلوقتي", "bad");
-  else setPill("stBrain", "العقل المركزي على الكمبيوتر: بفحص…", "wait");
+  var head = $("headStatusText"), dot = $("headDot");
+  if (!conn) { setPill("stConn", "الربط: مش مربوط", "bad");
+    head.textContent = "مش مربوط بالكمبيوتر"; dot.className = "bad"; }
+  else if (offline) { setPill("stConn", "الربط: الموبايل أوفلاين", "bad");
+    head.textContent = "الموبايل أوفلاين"; dot.className = "bad"; }
+  else if (connState === "ok") { setPill("stConn", "الربط: متصل بالكمبيوتر", "ok");
+    head.textContent = "متصلة بـEVE على الكمبيوتر"; dot.className = "ok"; }
+  else if (connState === "bad") { setPill("stConn", "الربط: الكمبيوتر مش بيرد", "bad");
+    head.textContent = "الكمبيوتر مش بيرد"; dot.className = "bad"; }
+  else { setPill("stConn", "الربط: بفحص الاتصال…", "wait");
+    head.textContent = "بفحص الاتصال…"; dot.className = ""; }
+  if (!conn) setPill("stBrain", "EVE على الكمبيوتر: مش مربوطة", "bad");
+  else if (connState === "ok") setPill("stBrain", "EVE على الكمبيوتر: بترد", "ok");
+  else if (connState === "bad") setPill("stBrain", "EVE على الكمبيوتر: مش متاحة دلوقتي", "bad");
+  else setPill("stBrain", "EVE على الكمبيوتر: بفحص…", "wait");
   setPill("stQueue", q.length ? ("رسايل مستنية المزامنة: " + q.length) : "مفيش رسايل مستنية",
           q.length ? "wait" : "ok");
-  var qb = document.getElementById("queueBanner");
+  var qb = $("queueBanner");
   if (qb){
     qb.classList.toggle("hidden", !q.length);
     qb.textContent = q.length ?
       ("فيه " + q.length + " رسالة محفوظة على الموبايل ومستنية توصل لـEVE على الكمبيوتر. هتتزامن لوحدها أول ما الاتصال يرجع — ومفيش رد عليها لحد ما توصل فعلًا.") : "";
   }
+  updateMemoryIndicator();
 }
 function showTyping(){
   typingCount++;
-  var t = document.getElementById("typing");
+  var t = $("typing");
   if (t) t.classList.remove("hidden");
   window.scrollTo(0, document.body.scrollHeight);
 }
 function hideTyping(){
   typingCount = Math.max(0, typingCount - 1);
-  var t = document.getElementById("typing");
+  var t = $("typing");
   if (t && !typingCount) t.classList.add("hidden");
 }
+function showNotice(text){
+  $("notice-text").textContent = text;
+  $("notice").classList.remove("hidden");
+}
+$("notice-close").addEventListener("click", function(){
+  $("notice").classList.add("hidden");
+});
+
+/* ---------- conversation list (ids/titles only, server keeps history) ---------- */
+function saveConvs(){
+  convStore.active = CONV;
+  convStore.list = convStore.list.slice(0, 30);
+  try { localStorage.setItem(LS_CONVS, JSON.stringify(convStore)); } catch(e) {}
+}
+function renderHistory(){
+  var box = $("history"); box.textContent = "";
+  if (!convStore.list.length){
+    var d = document.createElement("div");
+    d.className = "hist-empty";
+    d.textContent = "لسه مفيش محادثات في القائمة.";
+    box.appendChild(d); return;
+  }
+  convStore.list.forEach(function(c){
+    var row = document.createElement("div");
+    row.className = "hist-item" + (c.id === CONV ? " active" : "");
+    var open = document.createElement("button");
+    open.type = "button"; open.className = "hist-open";
+    open.textContent = c.title || "محادثة"; open.title = c.title || "محادثة";
+    open.addEventListener("click", function(){ switchConversation(c.id); });
+    var del = document.createElement("button");
+    del.type = "button"; del.className = "hist-del"; del.textContent = "×";
+    del.setAttribute("aria-label", "شيل المحادثة دي من قائمة الموبايل");
+    del.title = "مسح من قائمة الموبايل بس";
+    del.addEventListener("click", function(){ deleteConversation(c.id); });
+    row.appendChild(open); row.appendChild(del); box.appendChild(row);
+  });
+}
+function touchConversation(title){
+  var c = null;
+  convStore.list.forEach(function(x){ if (x.id === CONV) c = x; });
+  if (!c){ c = {id: CONV, title: "محادثة جديدة", updated: 0};
+    convStore.list.unshift(c); }
+  if (title && (!c.title || c.title === "محادثة جديدة" ||
+      c.title === "المحادثة الرئيسية") && !c.titled){
+    c.title = displayText(title).slice(0, 48) || c.title; c.titled = true;
+  }
+  c.updated = Date.now();
+  convStore.list.sort(function(a, b){ return (b.updated || 0) - (a.updated || 0); });
+  saveConvs(); renderHistory();
+}
+function switchConversation(id){
+  CONV = id; saveConvs(); renderHistory();
+  chatEl.textContent = ""; rendered = {}; pendingBubbles = {};
+  toggleSidebar(false); updateEmpty(); updateMemoryIndicator();
+  if (loadConn()) loadHistory().then(syncQueue);
+  else renderQueued();
+}
+function newConversation(){
+  var id = "chat-" + Date.now().toString(36);
+  convStore.list.unshift({id: id, title: "محادثة جديدة", updated: Date.now()});
+  switchConversation(id);
+}
+function deleteConversation(id){
+  convStore.list = convStore.list.filter(function(c){ return c.id !== id; });
+  if (!convStore.list.length)
+    convStore.list = [{id: "main", title: "المحادثة الرئيسية", updated: 0}];
+  if (CONV === id) switchConversation(convStore.list[0].id);
+  else { saveConvs(); renderHistory(); }
+}
+$("new-chat").addEventListener("click", newConversation);
+$("new-chat-top").addEventListener("click", newConversation);
+
+/* ---------- sidebar / quick sheet shells ---------- */
+function toggleSidebar(force){
+  var sb = $("sidebar");
+  var open = force !== undefined ? force : !sb.classList.contains("open");
+  sb.classList.toggle("open", open);
+  $("scrim").classList.toggle("hidden", !open);
+  $("menu-btn").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("menu-btn").addEventListener("click", function(){ toggleSidebar(); });
+$("scrim").addEventListener("click", function(){ toggleSidebar(false); });
+function toggleQuick(force){
+  var q = $("quick");
+  var open = force !== undefined ? force : q.classList.contains("hidden");
+  q.classList.toggle("hidden", !open);
+  $("quick-btn").setAttribute("aria-expanded", open ? "true" : "false");
+}
+$("quick-btn").addEventListener("click", function(e){
+  e.stopPropagation(); toggleQuick();
+});
+document.addEventListener("click", function(e){
+  var q = $("quick");
+  if (!q.classList.contains("hidden") && !q.contains(e.target))
+    toggleQuick(false);
+});
 
 function loadConn(){ try { return JSON.parse(localStorage.getItem(LS_CONN) || "null"); } catch(e){ return null; } }
 function saveConn(c){ if(c) localStorage.setItem(LS_CONN, JSON.stringify(c)); else localStorage.removeItem(LS_CONN); }
 function loadQueue(){ try { var q = JSON.parse(localStorage.getItem(LS_QUEUE) || "[]"); return Array.isArray(q) ? q : []; } catch(e){ return []; } }
 function saveQueue(q){ localStorage.setItem(LS_QUEUE, JSON.stringify(q)); updateSyncBtn(); }
 function setBanner(text, kind){
-  banner.textContent = text; banner.className = kind || "";
-  if (kind === "ok") connState = "ok";
-  else if (kind === "bad" && loadConn()) connState = "bad";
+  /* The header dot already says "connected"; only problems get a banner. */
+  if (kind === "ok"){
+    banner.classList.add("hidden"); connState = "ok";
+  } else {
+    banner.classList.remove("hidden");
+    banner.textContent = text; banner.className = kind || "";
+    if (kind === "bad" && loadConn()) connState = "bad";
+  }
   updateStatus();
 }
-function addBubble(text, me, stateText){
+function displayText(t){
+  return String(t)
+    .replace(/\[مرفق نصي:[^\]]*\][\s\S]*?\[\/مرفق نصي\]/g, function(m){
+      var n = (m.match(/\[مرفق نصي:\s*([^\](]+)/) || [])[1];
+      return "[ملف مرفق: " + n + "]"; })
+    .replace(/\[صورة مرفقة:[^\]]*\]/g, function(m){
+      var n = (m.match(/\[صورة مرفقة:\s*([^,\]]+)/) || [])[1];
+      return "[صورة مرفقة: " + n + "]"; })
+    .replace(/\[ملف مرفق:[^\]]*\]/g, function(m){
+      var n = (m.match(/\[ملف مرفق:\s*([^,\]]+)/) || [])[1];
+      return "[ملف مرفق: " + n + "]"; });
+}
+function updateEmpty(){
+  var has = chatEl.querySelectorAll(".msg").length > 0;
+  $("empty").classList.toggle("hidden", has || !loadConn());
+}
+function addBubble(text, me, stateText, files){
   var d = document.createElement("div");
-  d.className = "msg" + (me ? " me" : "");
+  d.className = "msg " + (me ? "me" : "eve");
+  if (!me){
+    var who = document.createElement("span");
+    who.className = "who"; who.textContent = "EVE"; d.appendChild(who);
+  }
   var body = document.createElement("span");
-  body.textContent = text;
+  body.textContent = displayText(text);
   d.appendChild(body);
+  if (files && files.length){
+    var f = document.createElement("div"); f.className = "files";
+    files.forEach(function(name){
+      var s = document.createElement("span");
+      s.className = "file-tag"; s.textContent = name; f.appendChild(s);
+    });
+    d.appendChild(f);
+  }
   var state = null;
   if (stateText !== undefined){
     state = document.createElement("span");
@@ -343,6 +629,7 @@ function addBubble(text, me, stateText){
     d.appendChild(state);
   }
   chatEl.appendChild(d);
+  updateEmpty(); updateMemoryIndicator();
   window.scrollTo(0, document.body.scrollHeight);
   return state;
 }
@@ -382,16 +669,15 @@ function api(path, options){
   }, function(err){ if (timer) clearTimeout(timer); throw err; });
 }
 function showPairedUI(paired){
-  document.getElementById("pairCard").classList.toggle("hidden", paired);
-  document.getElementById("quick").classList.toggle("hidden", !paired);
-  document.getElementById("bar").classList.toggle("hidden", !paired);
-  document.getElementById("unpairBtn").classList.toggle("hidden", !paired);
+  $("pairCard").classList.toggle("hidden", paired);
+  $("bar").classList.toggle("hidden", !paired);
+  $("unpairBtn").classList.toggle("hidden", !paired);
   if (!paired) connState = loadConn() ? "bad" : "unpaired";
-  updateSyncBtn(); updateStatus();
+  updateSyncBtn(); updateStatus(); updateEmpty(); updateSend();
 }
 function updateSyncBtn(){
   var q = loadQueue();
-  var btn = document.getElementById("syncBtn");
+  var btn = $("syncBtn");
   btn.classList.toggle("hidden", !(loadConn() && q.length));
   btn.textContent = "زامن الرسايل المستنية (" + q.length + ")";
   updateStatus();
@@ -405,6 +691,7 @@ function queueMessage(item){
 function dequeue(id){ saveQueue(loadQueue().filter(function(x){ return x.client_msg_id !== id; })); }
 function markState(id, text){ if (pendingBubbles[id]) pendingBubbles[id].textContent = text; }
 function renderExchange(item, reply){
+  if (item.conversation_id && item.conversation_id !== CONV) return;
   if (rendered[item.client_msg_id]) return;
   rendered[item.client_msg_id] = true;
   if (!pendingBubbles[item.client_msg_id]) addBubble(item.message, true);
@@ -412,15 +699,17 @@ function renderExchange(item, reply){
   delete pendingBubbles[item.client_msg_id];
   addBubble(reply, false);
 }
-function sendMessage(text){
+function sendMessage(text, display, files){
   text = (text || "").trim();
   if (!text) return;
   if (!loadConn()){
     setBanner("الموبايل مش مربوط لسه. اربطه بـEVE على الكمبيوتر الأول — من غير الربط مفيش ردود، ومش هخترع رد من عندي.", "bad");
     return;
   }
+  touchConversation(display || text);
   var item = {conversation_id: CONV, message: text, client_msg_id: newMsgId()};
-  pendingBubbles[item.client_msg_id] = addBubble(text, true, "بتبعت للكمبيوتر…");
+  pendingBubbles[item.client_msg_id] =
+    addBubble(display || text, true, "بتبعت للكمبيوتر…", files);
   showTyping();
   api("/api/chat", {method: "POST", body: item}).then(function(res){
     if (res.status === 200 && res.json.reply !== undefined){
@@ -466,12 +755,16 @@ function syncQueue(){
     });
 }
 function loadHistory(){
-  return api("/api/history?conversation_id=" + encodeURIComponent(CONV))
+  var conv = CONV;
+  return api("/api/history?conversation_id=" + encodeURIComponent(conv))
     .then(function(res){
+      if (conv !== CONV) return false; /* user switched meanwhile */
       if (res.status === 200 && Array.isArray(res.json.messages)){
         res.json.messages.forEach(function(m){
-          renderExchange({client_msg_id: m.client_msg_id, message: m.message}, m.reply);
+          renderExchange({client_msg_id: m.client_msg_id, message: m.message,
+                          conversation_id: conv}, m.reply);
         });
+        renderQueued();
         setBanner("متصلة بـEVE على الكمبيوتر ✓", "ok");
         return true;
       }
@@ -482,23 +775,27 @@ function loadHistory(){
       return false;
     })
     .catch(function(){
+      if (conv !== CONV) return false;
+      renderQueued();
       setBanner("مش قادرة أوصل لـEVE على الكمبيوتر. اتأكد إن EVE شغالة على الكمبيوتر، وإن الموبايل والكمبيوتر على نفس الواي فاي، وإن العنوان صح. أي رسالة هتكتبها هتتحفظ وتتزامن لما الاتصال يرجع.", "bad");
       return false;
     });
 }
 function renderQueued(){
   loadQueue().forEach(function(item){
+    if (item.conversation_id && item.conversation_id !== CONV) return;
     if (!rendered[item.client_msg_id] && !pendingBubbles[item.client_msg_id]){
       pendingBubbles[item.client_msg_id] =
         addBubble(item.message, true, "مستنية — هتتبعت لما الكمبيوتر يبقى متاح");
     }
   });
+  updateEmpty();
 }
 function pair(){
-  var base = normalizeBase(document.getElementById("server").value);
-  var code = document.getElementById("code").value.trim();
-  var err = document.getElementById("pairError");
-  var btn = document.getElementById("pairBtn");
+  var base = normalizeBase($("server").value);
+  var code = $("code").value.trim();
+  var err = $("pairError");
+  var btn = $("pairBtn");
   err.classList.add("hidden");
   if (!base || !code){
     err.textContent = "اكتب عنوان الكمبيوتر وكود الربط الأول.";
@@ -512,7 +809,7 @@ function pair(){
         saveConn({base: base, token: res.json.device_token, device_id: res.json.device_id});
         showPairedUI(true);
         setBanner("اتربط الموبايل بـEVE على الكمبيوتر ✓", "ok");
-        addBubble("اتربطنا يا حسين. أنا EVE من الكمبيوتر، والموبايل بقى واجهة ليا. اكتبلي وأنا أرد من العقل المركزي.", false);
+        addBubble("اتربطنا يا حسين. أنا EVE من الكمبيوتر، والموبايل بقى واجهة ليا. اكتبلي وأنا أرد عليك من الكمبيوتر.", false);
         return loadHistory().then(syncQueue);
       }
       err.textContent = res.json.message || "الربط ما تمش. اتأكد من الكود واطلب كود جديد من الكمبيوتر.";
@@ -524,22 +821,187 @@ function pair(){
     })
     .then(function(){ btn.disabled = false; btn.textContent = "اربط الموبايل"; });
 }
-document.getElementById("pairBtn").addEventListener("click", pair);
-document.getElementById("sendBtn").addEventListener("click", function(){
-  var input = document.getElementById("in");
-  sendMessage(input.value); input.value = "";
+
+/* ---------- attachments: text sent in-message, images metadata only ---------- */
+var TEXT_EXT = /\.(txt|md|csv|json|log|py|js|ts|html|css|xml|ya?ml|ini|cfg|sh|bat)$/i;
+function fmtSize(n){
+  if (n < 1024) return n + " بايت";
+  if (n < 1048576) return Math.round(n / 102.4) / 10 + " كيلوبايت";
+  return Math.round(n / 104857.6) / 10 + " ميجابايت";
+}
+function renderAttachments(){
+  var box = $("attachments"); box.textContent = "";
+  attachments.forEach(function(a, i){
+    var d = document.createElement("div"); d.className = "att";
+    if (a.kind === "image" && a.url){
+      var img = document.createElement("img");
+      img.src = a.url; img.alt = ""; d.appendChild(img);
+    } else {
+      var ic = document.createElement("div"); ic.className = "att-icon";
+      ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>';
+      d.appendChild(ic);
+    }
+    var meta = document.createElement("div");
+    var name = document.createElement("div"); name.className = "att-name";
+    name.textContent = a.name; name.title = a.name; meta.appendChild(name);
+    var note = document.createElement("div"); note.className = "att-note";
+    note.textContent = fmtSize(a.size) + " • " + (
+      a.kind === "text" ? "هيتبعت نصه مع رسالتك" :
+      a.kind === "image" ? "معاينة هنا، وهيوصل اسمها وحجمها بس — EVE لسه مش بتشوف محتوى الصور" :
+      "هيوصل اسمه وحجمه بس، مش محتواه");
+    meta.appendChild(note); d.appendChild(meta);
+    var del = document.createElement("button");
+    del.type = "button"; del.className = "att-del"; del.textContent = "×";
+    del.setAttribute("aria-label", "شيل المرفق " + a.name);
+    del.addEventListener("click", function(){
+      if (a.url) URL.revokeObjectURL(a.url);
+      attachments.splice(i, 1); renderAttachments(); updateSend();
+    });
+    d.appendChild(del); box.appendChild(d);
+  });
+}
+function readFileText(f){
+  if (f.text) return f.text();
+  return new Promise(function(resolve, reject){
+    var r = new FileReader();
+    r.onload = function(){ resolve(String(r.result || "")); };
+    r.onerror = reject; r.readAsText(f);
+  });
+}
+function addFiles(fileList){
+  var files = Array.prototype.slice.call(fileList || []);
+  var chain = Promise.resolve();
+  files.forEach(function(f){
+    chain = chain.then(function(){
+      if (attachments.length >= 4){
+        showNotice("آخرك ٤ مرفقات في الرسالة الواحدة."); return;
+      }
+      var isImage = (f.type || "").indexOf("image/") === 0;
+      var isText = !isImage &&
+        ((f.type || "").indexOf("text/") === 0 || TEXT_EXT.test(f.name));
+      var att = {name: f.name, size: f.size, type: f.type || "غير معروف",
+        kind: isImage ? "image" : isText ? "text" : "file", text: "", url: ""};
+      if (isImage) att.url = URL.createObjectURL(f);
+      if (!isText){ attachments.push(att); return; }
+      return readFileText(f).then(function(t){
+        att.text = t; attachments.push(att);
+      }).catch(function(){
+        att.kind = "file"; attachments.push(att);
+        showNotice("ما قدرتش أقرأ «" + f.name + "»، هيوصل اسمه وحجمه بس.");
+      });
+    });
+  });
+  return chain.then(function(){ renderAttachments(); updateSend(); });
+}
+$("attach-btn").addEventListener("click", function(){ $("attach-input").click(); });
+$("attach-input").addEventListener("change", function(e){
+  addFiles(e.target.files); e.target.value = "";
 });
-document.getElementById("in").addEventListener("keydown", function(e){
-  if (e.key === "Enter"){ sendMessage(e.target.value); e.target.value = ""; }
+function composeMessage(text){
+  /* Central API caps a message at 8000 chars; stay safely under it. */
+  var out = text || (attachments.length ? "شوفي المرفق ده وقوليلي رأيك" : "");
+  var budget = 7400 - out.length;
+  attachments.forEach(function(a){
+    if (a.kind === "text" && a.text){
+      var excerpt = a.text.slice(0, Math.max(0, Math.min(5000, budget)));
+      budget -= excerpt.length;
+      out += "\n\n[مرفق نصي: " + a.name + " (" + fmtSize(a.size) + ")]\n" +
+        excerpt +
+        (excerpt.length < a.text.length ?
+          "\n…(النص اتقص هنا عشان الرسالة ما تطولش زيادة)" : "") +
+        "\n[/مرفق نصي]";
+    } else if (a.kind === "image"){
+      out += "\n\n[صورة مرفقة: " + a.name + ", " + a.type + ", " +
+        fmtSize(a.size) +
+        " — ملحوظة: EVE لسه مش بتشوف محتوى الصور، وصلها الاسم والحجم بس]";
+    } else {
+      out += "\n\n[ملف مرفق: " + a.name + ", " + a.type + ", " +
+        fmtSize(a.size) +
+        " — ملحوظة: وصل الاسم والحجم بس، مش محتوى الملف]";
+    }
+  });
+  return out.slice(0, 7900);
+}
+
+/* ---------- voice input: real dictation if the window provides it ---------- */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+var recog = null, listening = false;
+function setListening(on){
+  listening = on;
+  var mic = $("mic-btn");
+  mic.classList.toggle("listening", on);
+  mic.setAttribute("aria-pressed", on ? "true" : "false");
+  mic.setAttribute("aria-label", on ? "وقف السمع" : "اتكلم بدل ما تكتب");
+  if (on) showNotice("بسمعك… اتكلم، وكلامك هيتكتب في مربع الرسالة. راجعه وبعدين ابعته. ملحوظة: التعرف الصوتي بتاع النافذة ممكن يعالج صوتك بره الجهاز حسب النظام.");
+}
+$("mic-btn").addEventListener("click", function(){
+  if (listening && recog){ recog.stop(); return; }
+  if (!SR){
+    showNotice("الإملاء الصوتي مش متاح في نسخة الموبايل دي، ومفيش محرك تحويل صوت لنص شغال هنا. اكتب رسالتك، أو اتكلم مع EVE من الكمبيوتر.");
+    $("in").focus(); return;
+  }
+  var input = $("in");
+  var base = input.value ? input.value.replace(/\s+$/, "") + " " : "";
+  recog = new SR(); recog.lang = "ar-EG"; recog.interimResults = true;
+  recog.continuous = false;
+  recog.onresult = function(e){
+    var heard = "";
+    for (var i = 0; i < e.results.length; i++)
+      heard += e.results[i][0].transcript;
+    input.value = base + heard; autoGrow(); updateSend();
+  };
+  recog.onerror = function(e){
+    setListening(false);
+    showNotice(e.error === "not-allowed" || e.error === "service-not-allowed" ?
+      "الميكروفون مرفوض أو مش مسموح للتطبيق ده. اكتب رسالتك، أو اتكلم مع EVE من الكمبيوتر." :
+      "السمع وقف (" + e.error + "). جرّب تاني أو اكتب رسالتك.");
+  };
+  recog.onend = function(){ setListening(false); };
+  try { recog.start(); setListening(true); }
+  catch(e){ showNotice("ما قدرتش أبدأ السمع. جرّب تاني أو اكتب."); }
 });
-Array.prototype.forEach.call(document.querySelectorAll("#quick button"), function(b){
-  b.addEventListener("click", function(){ sendMessage(b.getAttribute("data-msg")); });
+
+/* ---------- composer ---------- */
+function autoGrow(){
+  var input = $("in");
+  input.style.height = "auto";
+  input.style.height = Math.min(input.scrollHeight, 130) + "px";
+}
+function updateSend(){
+  $("sendBtn").disabled =
+    !$("in").value.trim() && !attachments.length;
+}
+function sendFromComposer(){
+  var input = $("in");
+  var v = input.value.trim();
+  if (!v && !attachments.length) return;
+  var files = attachments.map(function(a){ return a.name; });
+  var composed = composeMessage(v);
+  attachments.forEach(function(a){ if (a.url) URL.revokeObjectURL(a.url); });
+  attachments = []; renderAttachments();
+  input.value = ""; autoGrow(); updateSend();
+  sendMessage(composed, v || "شوفي المرفق ده", files);
+}
+$("pairBtn").addEventListener("click", pair);
+$("sendBtn").addEventListener("click", sendFromComposer);
+$("in").addEventListener("keydown", function(e){
+  if (e.key === "Enter" && !e.shiftKey){
+    e.preventDefault(); sendFromComposer();
+  }
 });
-document.getElementById("syncBtn").addEventListener("click", syncQueue);
-document.getElementById("unpairBtn").addEventListener("click", function(){
+$("in").addEventListener("input", function(){ autoGrow(); updateSend(); });
+Array.prototype.forEach.call(
+  document.querySelectorAll("#quick button, #empty .chip"), function(b){
+    b.addEventListener("click", function(){
+      toggleQuick(false); sendMessage(b.getAttribute("data-msg"));
+    });
+  });
+$("syncBtn").addEventListener("click", syncQueue);
+$("unpairBtn").addEventListener("click", function(){
   saveConn(null);
   chatEl.textContent = "";
   rendered = {}; pendingBubbles = {};
+  toggleSidebar(false);
   showPairedUI(false);
   renderQueued();
   setBanner("فكيت الربط من الموبايل. الرسايل المستنية لسه محفوظة وهتتزامن بعد ما تربط من جديد. عشان تلغي صلاحية الموبايل نهائيًا، الغي الجهاز من EVE على الكمبيوتر.", "");
@@ -548,14 +1010,20 @@ window.addEventListener("online", function(){ updateStatus(); loadHistory().then
 window.addEventListener("offline", function(){ updateStatus(); });
 setInterval(function(){ if (loadQueue().length) syncQueue(); }, 20000);
 (function boot(){
+  renderHistory();
+  setPill("stVoice", SR ?
+    "الصوت: الإملاء متاح من زرار الميكروفون" :
+    "الصوت: الإملاء مش متاح في نسخة الموبايل دي — الصوت من الكمبيوتر",
+    SR ? "ok" : "");
   var conn = loadConn();
   showPairedUI(!!conn);
   renderQueued();
+  updateSend();
   if (!conn){
     setBanner("الموبايل مش مربوط بـEVE على الكمبيوتر لسه. اربطه بالكود اللي هيظهر على الكمبيوتر — لحد ما تربط، مفيش ردود من الموبايل نفسه.", "");
     return;
   }
-  document.getElementById("server").value = conn.base.replace(/^https?:\/\//, "");
+  $("server").value = conn.base.replace(/^https?:\/\//, "");
   loadHistory().then(syncQueue);
 })();</script>
 </body>

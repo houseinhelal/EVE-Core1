@@ -136,6 +136,27 @@ def select_tools(text: str, limit: int = 2) -> list[str]:
             if any(normalize_arabic(w) in norm for w in words)][:limit]
 
 
+# Explicit research / tool-creation intents (v0.31).  Bare «بحث عن»
+# stays with the office tool; research needs «ابحث» or a نت/إنترنت
+# phrase, and tool creation needs an explicit «أداة» request — that
+# explicit request is also the owner's approval to activate the
+# pure-computation tool it creates (no permissions, sandbox-tested).
+_RESEARCH_INTENT = re.compile(
+    r"^\s*(?:ابحثي?|ابحثلي)\s+(?:على\s+النت\s+|في\s+النت\s+|"
+    r"على\s+الإنترنت\s+|في\s+الإنترنت\s+|على\s+الانترنت\s+|"
+    r"في\s+الانترنت\s+)?عن\s+(.+)$"
+    r"|^\s*(?:دوّري?|دوري?|ابحثي?)\s+(?:على\s+النت|في\s+النت|"
+    r"على\s+الإنترنت|في\s+الإنترنت|على\s+الانترنت|في\s+الانترنت)"
+    r"\s+عن\s+(.+)$")
+_TOOL_CREATE_INTENT = re.compile(
+    r"^\s*(?:اصنعي?|اعملي?|ابنيلي|ابني|جهزي?|محتاج|عايز|عاوز)\s+"
+    r"(?:لي\s+)?(?:أداة|اداة|أداه|اداه)\s+(?:جديدة\s+|جديده\s+)?"
+    r"(?:لـ|ل|عشان\s+)?(.+)$")
+_TOOL_USE_INTENT = re.compile(
+    r"^\s*(?:استخدمي?|شغلي?)\s+(?:أداة|اداة|أداه|اداه)\s+"
+    r"([A-Za-z][A-Za-z0-9_-]*)\s*(.*)$")
+
+
 class ConversationEngine:
     """One brain, any transport. ``tool_runner(tool, argument)`` must
     return orchestrator.run_tool's dict shape; default uses it lazily
@@ -143,7 +164,12 @@ class ConversationEngine:
 
     def __init__(self, db_path: str = ":memory:", router=None,
                  context=None, memory=None, reasoning=None,
-                 tool_runner=None, runtime=None) -> None:
+                 tool_runner=None, runtime=None,
+                 research_engine=None,
+                 tool_creation_engine=None) -> None:
+        self.db_path = db_path
+        self._research_engine = research_engine
+        self._tool_creation_engine = tool_creation_engine
         self.router = router or ModelRouter()
         self.context = context or ContextManager(db_path)
         self.memory = memory or MemorySystem(
@@ -181,6 +207,97 @@ class ConversationEngine:
             return self._tool_runner(tool, argument)
         from eve.orchestrator import run_tool
         return run_tool(tool, runtime=self.runtime, argument=argument)
+
+    # -- research / tool creation (lazy; network & disk only on the
+    #    explicit intents above, injectable for offline tests) -------
+    def _research(self):
+        if self._research_engine is None:
+            from eve.research import ResearchEngine
+            self._research_engine = ResearchEngine()
+        return self._research_engine
+
+    def _tool_creator(self):
+        if self._tool_creation_engine is None:
+            import os
+            from pathlib import Path
+
+            from eve.tool_creation import ToolCreationEngine
+            override = os.environ.get("EVE_DATA_DIR")
+            if override:
+                data_dir = Path(override) / "tool_creation"
+            elif self.db_path and self.db_path != ":memory:":
+                data_dir = Path(self.db_path).expanduser().parent \
+                    / "tool_creation"
+            else:
+                data_dir = Path.home() / ".eve" / "tool_creation"
+            self._tool_creation_engine = ToolCreationEngine(data_dir)
+        return self._tool_creation_engine
+
+    def _research_reply(self, query: str) -> str:
+        result = self._research().research(query)
+        # Deterministic cited rendering: the model never rewrites
+        # citations, and an offline failure says so plainly.
+        return result["summary"]
+
+    def _tool_create_reply(self, capability: str) -> str:
+        # His explicit «اصنع أداة» is the approval for this one
+        # pure-computation, permission-less, sandbox-tested tool.
+        report = self._tool_creator().create_tool(
+            capability, approved=True)
+        status = report["status"]
+        if status == "exists":
+            return (f"الأداة دي عندي أصلًا: «{report['tool']}» "
+                    "ومفعّلة، فما صنعتش نسخة تانية. "
+                    f"جرّب: «استخدم أداة {report['tool']} …».")
+        if status == "needs_code":
+            known = "، ".join(report.get("known_templates", [])[:6])
+            return (f"بصراحة ما عنديش قالب جاهز لـ«{capability}» "
+                    "ومفيش نموذج كود شغال دلوقتي، فصممت الأداة "
+                    "وسجلت الفجوة بس ما اخترعتش كود. اللي أقدر "
+                    f"أصنعه لوحدي دلوقتي زي: {known}.")
+        if status == "failed":
+            return (f"حاولت أصنع أداة لـ«{capability}» "
+                    f"{len(report.get('attempts', []))} مرة في "
+                    "الـsandbox وما عدتش الاختبار، فما سجلتش "
+                    "حاجة. الخطأ: "
+                    f"{(report.get('evaluation') or {}).get('error', '')}")
+        score = report.get("score")
+        score_text = f" ونتيجتها في القياس {score}" \
+            if score is not None else ""
+        if status == "kept_incumbent":
+            return (f"صنعت نسخة جديدة من «{report['tool']}» "
+                    f"(v{report['version']}) واختبرتها{score_text}، "
+                    "بس مش أحسن بفرق واضح من النسخة الشغالة "
+                    f"(v{report['active_version']})، فخليت القديمة "
+                    "هي المفعّلة.")
+        return (f"صنعت أداة «{report['tool']}» v{report['version']} "
+                f"لـ«{capability}»: صممتها وكتبتها واختبرتها في "
+                f"sandbox معزول{score_text}، وبقت مفعّلة في "
+                "مكتبة أدواتي. جرّبها: "
+                f"«استخدم أداة {report['tool']} …».")
+
+    def _tool_use_reply(self, name: str, argument: str) -> str:
+        argument = argument.strip()
+        if not argument:
+            return (f"أشغّل أداة «{name}» على إيه؟ قولي القيمة بعد "
+                    "اسم الأداة.")
+        import json
+        try:
+            parsed = json.loads(argument)
+            args = parsed if isinstance(parsed, list) else [parsed]
+        except ValueError:
+            numbers = argument.replace("،", " ").replace(",", " ").split()
+            try:
+                args = [float(n) if "." in n else int(n)
+                        for n in numbers]
+            except ValueError:
+                args = [argument]
+        result = self._tool_creator().dispatch(name, *args)
+        if result.get("ok"):
+            return (f"أداة «{result['tool']}» "
+                    f"v{result['version']} اشتغلت، والنتيجة: "
+                    f"{result['result']}")
+        return f"ما قدرتش أشغّل الأداة: {result.get('error')}"
 
     @staticmethod
     def _plan_from_dict(data: dict) -> TaskPlan:
@@ -325,6 +442,30 @@ class ConversationEngine:
                      "أجهز لك الأرقام أو المسودة الأول، وانت تقرر.")
             reason = "بوابة أمان: فلوس/نشر/حذف/إرسال"
             act = "safety_gate"
+        elif (research_match := _RESEARCH_INTENT.match(text)) is not None:
+            query = next(g for g in research_match.groups() if g).strip()
+            reply = self._research_reply(query)
+            tools_used.append("research")
+            self.context.set_topic(cid, query)
+            self.context.add_tool_result(cid, "research", reply,
+                                         ok=True)
+            act = "research"
+            reason = "بحث صريح في مصادر مجانية بمصادر مذكورة"
+        elif (create_match := _TOOL_CREATE_INTENT.match(text)) is not None:
+            capability = create_match.group(1).strip(" .؟?")
+            reply = self._tool_create_reply(capability)
+            tools_used.append("tool_creation")
+            self.context.set_topic(cid, capability)
+            self.context.add_tool_result(cid, "tool_creation", reply,
+                                         ok=True)
+            act = "tool_creation"
+            reason = "طلب صريح لصنع أداة ناقصة"
+        elif (use_match := _TOOL_USE_INTENT.match(text)) is not None:
+            reply = self._tool_use_reply(use_match.group(1),
+                                         use_match.group(2))
+            tools_used.append("tool_creation")
+            act = "tool_use"
+            reason = "تشغيل أداة مصنوعة من المكتبة"
         elif act == "greeting":
             model_meta = self._model_reply(cid, text, ctx)
             if model_meta:

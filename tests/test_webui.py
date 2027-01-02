@@ -1,9 +1,13 @@
 import json
 import unittest
 import urllib.request
+from pathlib import Path
 
 from eve import __version__
 from eve.webui import launch_webui
+
+ANDROID_INDEX = (Path(__file__).resolve().parents[1]
+                 / "android/app/src/main/assets/index.html")
 
 
 class WebUITests(unittest.TestCase):
@@ -31,24 +35,50 @@ class WebUITests(unittest.TestCase):
     def test_page_status_and_chat(self):
         page = self._get("/")
         self.assertIn("EVE", page)
-        self.assertIn("محاكاة", page)
+        self.assertIn("محادثة جديدة", page)
         status = json.loads(self._get("/api/status"))
         self.assertEqual(status["tools"], 21)
         reply = self._post("/api/chat", {"text": "ايه مهامي"})["reply"]
         self.assertTrue(reply)
 
-    def test_version_stamp_and_status_pills(self):
+    def test_clean_chat_layout_no_internal_names(self):
+        page = self._get("/")
+        # ChatGPT-simple shell: history sidebar, composer, tools menu,
+        # settings panel, memory/context indicator.
+        for marker in ('id="sidebar"', 'id="history"', 'id="new-chat"',
+                       'id="history-search"', 'id="tools-menu"',
+                       'id="tools-btn"', 'id="settings"',
+                       'id="settings-btn"', 'id="memory-indicator"',
+                       'id="empty"'):
+            self.assertIn(marker, page)
+        # Internal machinery names stay out of the main UI.
+        for hidden in ("Zooid", "Neural Bus", "colony", "مستعمرة",
+                       "خلايا", "النواة"):
+            self.assertNotIn(hidden, page)
+
+    def test_voice_and_attach_are_honest(self):
+        page = self._get("/")
+        for marker in ('id="mic-btn"', 'id="attach-btn"',
+                       'id="attach-input"', 'type="file"',
+                       "SpeechRecognition", "Win+H"):
+            self.assertIn(marker, page)
+        # Text attachments are read and sent in-message; images are
+        # metadata-only and labelled as such (no fake vision).
+        self.assertIn("[مرفق نصي:", page)
+        self.assertIn("مش بتشوف محتوى الصور", page)
+        self.assertIn("هيوصل اسمها وحجمها بس", page)
+
+    def test_version_stamp_and_live_status(self):
         page = self._get("/")
         # Server-stamped version is visible before any JS runs.
         self.assertIn(__version__, page)
-        for pill in ("pill-version", "pill-tools", "pill-model",
-                     "pill-voice"):
-            self.assertIn(f'id="{pill}"', page)
-        # Pills are fed live from /api/status, incl. the voice tool.
+        self.assertIn('id="status-line"', page)
+        self.assertIn('id="memory-note"', page)
         status = json.loads(self._get("/api/status"))
         self.assertEqual(status["version"], __version__)
         self.assertIn("voice", [t["id"] for t in status["tool_list"]])
         self.assertIn("ollama", status)
+        self.assertIn("events_remembered", status["runtime"])
 
     def test_accessibility_and_progress_markers(self):
         page = self._get("/")
@@ -56,25 +86,23 @@ class WebUITests(unittest.TestCase):
         self.assertIn('id="progress"', page)            # typing indicator
         self.assertIn('role="progressbar"', page)       # setup progress
         self.assertIn('aria-label="اكتب رسالتك لـEVE"', page)
-        self.assertIn('aria-expanded="false"', page)    # tools drawer
+        self.assertIn('aria-expanded="false"', page)    # drawers/menus
+        self.assertIn('aria-label="اتكلم بدل ما تكتب"', page)
+        self.assertIn('aria-label="ارفق ملف أو صورة"', page)
         self.assertIn(":focus-visible", page)
         self.assertIn("prefers-reduced-motion", page)
         self.assertIn('lang="ar" dir="rtl"', page)
 
-    def test_approval_card_and_grouped_tools_markers(self):
+    def test_approval_card_marker(self):
         page = self._get("/")
         self.assertIn("approval-card", page)
         self.assertIn("محتاجة موافقتك", page)
-        for group in ("العقل والذاكرة", "الشغل والدخل",
-                      "البناء والتقنية", "الحماية والتحكم"):
-            self.assertIn(group, page)
-        # Unknown future tools still render (fallback group, no hiding).
-        self.assertIn("أدوات تانية", page)
 
     def test_endpoints_unchanged_and_offline(self):
         page = self._get("/")
         for endpoint in ("/api/chat", "/api/tool", "/api/selfcheck",
-                         "/api/status", "/api/model-setup/status",
+                         "/api/status", "/api/history",
+                         "/api/model-setup/status",
                          "/api/model-setup/start",
                          "/api/model-setup/cancel"):
             self.assertIn(endpoint, page)
@@ -90,6 +118,60 @@ class WebUITests(unittest.TestCase):
         setup = json.loads(self._get("/api/model-setup/status"))
         self.assertIn("setup", setup)
         self.assertIn("plan", setup)
+
+    def test_conversation_id_and_history_endpoint(self):
+        result = self._post("/api/chat", {
+            "text": "ايه مهامي", "conversation_id": "chat-test1"})
+        self.assertTrue(result["reply"])
+        self.assertEqual(result["conversation_id"], "chat-test1")
+        history = json.loads(
+            self._get("/api/history?conversation_id=chat-test1"))
+        self.assertEqual(history["conversation_id"], "chat-test1")
+        contents = [m["content"] for m in history["messages"]]
+        self.assertIn("ايه مهامي", contents)
+        roles = [m["role"] for m in history["messages"]]
+        self.assertIn("assistant", roles)
+        # A different conversation does not leak this one's turns.
+        other = json.loads(
+            self._get("/api/history?conversation_id=chat-other"))
+        self.assertNotIn("ايه مهامي",
+                         [m["content"] for m in other["messages"]])
+        # Plain chat without conversation_id keeps working.
+        plain = self._post("/api/chat", {"text": "ايه مهامي"})
+        self.assertTrue(plain["reply"])
+
+
+class AndroidUITests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.page = ANDROID_INDEX.read_text(encoding="utf-8")
+
+    def test_pairing_sync_history_logic_preserved(self):
+        for endpoint in ("/api/pair", "/api/chat", "/api/sync",
+                         "/api/history"):
+            self.assertIn(endpoint, self.page)
+        for marker in ("eve_central_conn", "eve_central_queue",
+                       "client_msg_id", "conversation_id",
+                       'id="pairCard"', 'id="syncBtn"',
+                       'id="unpairBtn"', 'id="queueBanner"'):
+            self.assertIn(marker, self.page)
+
+    def test_clean_chat_shell_and_honest_voice_attach(self):
+        for marker in ('id="sidebar"', 'id="history"', 'id="new-chat"',
+                       'id="quick"', 'id="mic-btn"', 'id="attach-btn"',
+                       'id="attach-input"', 'id="memory-indicator"',
+                       "SpeechRecognition"):
+            self.assertIn(marker, self.page)
+        self.assertIn("[مرفق نصي:", self.page)
+        self.assertIn("مش بتشوف محتوى الصور", self.page)
+        self.assertIn("الإملاء الصوتي مش متاح في نسخة الموبايل", self.page)
+        for hidden in ("Zooid", "Neural Bus", "colony", "مستعمرة",
+                       "خلايا", "النواة", "العقل المركزي"):
+            self.assertNotIn(hidden, self.page)
+        self.assertNotIn('src="http', self.page)
+        self.assertNotIn('href="http', self.page)
+        self.assertNotIn("@import", self.page)
+        self.assertIn('lang="ar" dir="rtl"', self.page)
 
 
 if __name__ == "__main__":

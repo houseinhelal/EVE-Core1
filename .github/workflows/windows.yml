@@ -28,7 +28,7 @@ jobs:
       - name: Install PyInstaller and pywebview (free)
         run: pip install pyinstaller pywebview
       - {name: Stamp build SHA, shell: bash, run: 'git rev-parse HEAD > eve/build_sha.txt && test -s eve/build_sha.txt'}
-    - {name: Build EVE.exe, run: 'pyinstaller --onefile --windowed --name EVE --collect-submodules eve eve_app.py'}
+      - {name: Build EVE.exe, run: 'pyinstaller --onefile --windowed --name EVE --collect-submodules eve eve_app.py'}
       - name: Build installer with Inno Setup (free)
         shell: pwsh
         run: |

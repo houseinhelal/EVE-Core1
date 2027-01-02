@@ -1,6 +1,11 @@
 name: android-apk
 on:
   workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: "Exact commit SHA to build (full 40-char)"
+        required: true
+        type: string
 permissions:
   contents: write
 jobs:
@@ -8,6 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+      - name: Verify checkout SHA
+        run: |
+          actual="$(git rev-parse HEAD)"
+          echo "requested=${{ inputs.commit_sha }}"
+          echo "actual=$actual"
+          test "$actual" = "${{ inputs.commit_sha }}"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,4 +34,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk EVE-companion.apk
-          gh release create v0.25 EVE-companion.apk --title "EVE v0.25" --notes "EVE for Housein: Windows EXE and Android companion. Zero budget." || gh release upload v0.25 EVE-companion.apk --clobber
+          sha256sum EVE-companion.apk
+          echo "commit=${{ inputs.commit_sha }}" > BUILD_INFO_ANDROID.txt
+          echo "workflow=${{ github.workflow }}" >> BUILD_INFO_ANDROID.txt
+          echo "run_id=${{ github.run_id }}" >> BUILD_INFO_ANDROID.txt
+          cat BUILD_INFO_ANDROID.txt
+          gh release view v0.32 >/dev/null 2>&1 || gh release create v0.32 --target "${{ inputs.commit_sha }}" --title "EVE v0.32" --notes "EVE v0.32 built from commit ${{ inputs.commit_sha }} (workflow run ${{ github.run_id }}). See BUILD_INFO files and SHA256 in workflow logs."
+          gh release upload v0.32 EVE-companion.apk --clobber
+          gh release upload v0.32 BUILD_INFO_ANDROID.txt --clobber

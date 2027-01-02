@@ -25,7 +25,7 @@ import re
 import sys
 from pathlib import Path
 
-__version__ = "0.33.0"
+__version__ = "0.34.0"
 
 #: Stamped by a packaging step that rewrites source; empty in the repo.
 EMBEDDED_BUILD_SHA = ""

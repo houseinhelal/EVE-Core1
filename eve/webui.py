@@ -9,7 +9,11 @@ is wired to the real backend or labelled honestly:
 * history ...... GET /api/history?conversation_id=... (persisted
                  conversation context) + a local copy in the browser
 * tools ........ POST /api/tool, GET /api/selfcheck (unchanged)
-* model setup .. /api/model-setup/* with approval gate (unchanged)
+* model setup .. /api/model-setup/* with approval gate (unchanged);
+                 first run with no local model shows a banner with
+                 the frank download size, an approve button wired
+                 to those same endpoints, and a dismiss that is
+                 persisted in localStorage
 * status ....... GET /api/status (unchanged shape)
 * voice ........ browser speech recognition when the window really
                  provides it; otherwise an honest notice (Win+H on
@@ -120,6 +124,15 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .top-btn svg{width:16px;height:16px}
 #retry{background:var(--accent-soft);border:1px solid var(--accent);
  color:#6b4a08;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:700}
+#model-banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+ background:#fdf6e3;border-bottom:1px solid #e3c98a;color:#5c430a;
+ padding:11px 18px;font-size:13.5px;line-height:1.85}
+#model-banner-text{flex:1;min-width:min(320px,100%)}
+#model-banner-approve{background:#1c1e20;color:#fff;border:0;
+ border-radius:999px;padding:9px 18px;font-size:13.5px;font-weight:800}
+#model-banner-dismiss{background:none;border:1px solid #c9a94e;
+ color:#5c430a;border-radius:999px;padding:8px 15px;
+ font-size:13px;font-weight:700}
 
 #chat-scroll{flex:1;overflow-y:auto;scroll-behavior:smooth}
 #chat{max-width:760px;margin:0 auto;padding:28px 20px 12px;
@@ -301,6 +314,12 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
     <span class="top-btn-text">الأدوات</span></button>
   </div>
  </header>
+
+ <section id="model-banner" role="status" aria-live="polite" hidden>
+  <div id="model-banner-text"></div>
+  <button id="model-banner-approve" type="button">موافق، ثبتي النموذج المحلي</button>
+  <button id="model-banner-dismiss" type="button">مش دلوقتي</button>
+ </section>
 
  <div id="tools-menu" role="menu" aria-label="أدوات EVE" hidden>
   <h3>الأدوات</h3>
@@ -749,25 +768,55 @@ $("modelsetup-cancel").addEventListener("click",async()=>{
  try{const j=await postJSON("/api/model-setup/cancel",{});
   add(j.reply,false);showSetup(j.setup)}
  catch(e){add(CONN_ERR,false)}});
-$("modelsetup").addEventListener("click",async()=>{
+async function startModelSetup(fromBanner){
  try{const r=await fetch("/api/model-setup/status?detect=1");
   const j=await r.json();
   if(j.detect&&j.detect.ready){
+   $("model-banner").hidden=true;
    showNotice("النموذج المحلي "+j.plan.model+
-    " موجود وشغال أصلًا، ما نزلتش حاجة.");return}
+    " موجود وشغال أصلًا، ما نزلتش حاجة.");loadStatus();return}
   if(j.setup.running){
    showNotice("الإعداد شغال أصلًا: "+j.setup.stage_text);
    showSetup(j.setup);
    if(!setupTimer)setupTimer=setInterval(pollSetup,2000);return}
-  const ok=confirm(j.plan.frank_text+"\n\nالخطوات:\n- "+
-   j.plan.steps.join("\n- ")+"\n\nأوافق وأبدأ التنزيل؟");
-  if(!ok){showNotice("تمام، ما نزلتش حاجة. دوس الزرار تاني وقت ما توافق.");
-   return}
+  /* From the banner, the frank size was already on screen and the
+     approve button IS the approval; from Settings, confirm first. */
+  if(!fromBanner){
+   const ok=confirm(j.plan.frank_text+"\n\nالخطوات:\n- "+
+    j.plan.steps.join("\n- ")+"\n\nأوافق وأبدأ التنزيل؟");
+   if(!ok){showNotice("تمام، ما نزلتش حاجة. دوس الزرار تاني وقت ما توافق.");
+    return}}
   const j2=await postJSON("/api/model-setup/start",{approved:true});
+  $("model-banner").hidden=true;
   add(j2.reply||"بدأت الإعداد…",false);
   if(j2.setup)showSetup(j2.setup);
   if(!setupTimer)setupTimer=setInterval(pollSetup,2000);pollSetup()}
- catch(e){add(CONN_ERR,false)}});
+ catch(e){add(CONN_ERR,false)}}
+$("modelsetup").addEventListener("click",()=>startModelSetup(false));
+/* First-run banner: shown by loadStatus when no local model is
+   available; dismissing it is remembered in this browser. */
+const MODEL_BANNER_DISMISSED="eve_model_banner_dismissed_v1";
+$("model-banner-approve").addEventListener("click",
+ ()=>startModelSetup(true));
+$("model-banner-dismiss").addEventListener("click",()=>{
+ try{localStorage.setItem(MODEL_BANNER_DISMISSED,"1")}catch(e){}
+ $("model-banner").hidden=true;
+ showNotice("تمام، مش هنزل حاجة. تقدر تثبت النموذج المحلي أي وقت "+
+  "من الإعدادات.")});
+function updateModelBanner(ollama){
+ const banner=$("model-banner");
+ let dismissed=false;
+ try{dismissed=localStorage.getItem(MODEL_BANNER_DISMISSED)==="1"}
+ catch(e){}
+ if(!ollama||ollama.available||dismissed){banner.hidden=true;return}
+ $("model-banner-text").textContent=
+  "أنا شغالة دلوقتي في وضع أوفلاين من غير نموذج لغوي"+
+  (ollama.reason?" — "+ollama.reason:"")+
+  " بصراحة: تثبيت النموذج المحلي qwen2.5:3b هيحتاج تنزيل حوالي "+
+  "٣ جيجا إجمالًا (مثبت Ollama حوالي ١ جيجا + النموذج حوالي "+
+  "١٫٩ جيجا)، فخلي حوالي ٥ جيجا فاضية على الهارد. كله مجاني "+
+  "ومحلي على جهازك، ومفيش حاجة هتتنزل إلا بموافقتك هنا.";
+ banner.hidden=false}
 
 /* ---------- sidebar / settings shells ---------- */
 function toggleSidebar(force){
@@ -819,15 +868,21 @@ async function loadStatus(){
  try{const r=await fetch("/api/status");const j=await r.json();
   statusInfo=j;
   const model=j.ollama&&j.ollama.available;
+  const mode=(j.ollama&&j.ollama.mode)||(model?"model":"offline");
+  const reason=(j.ollama&&j.ollama.reason)||"";
   $("status-dot").className="ok";
   $("status-text").textContent="متصلة • نسخة "+j.version+" • "+
-   (model?"نموذج محلي: "+j.ollama.model:"وضع أوفلاين على جهازك");
+   (mode==="model"?"وضع النموذج المحلي: "+j.ollama.model:
+    "وضع أوفلاين على جهازك"+(reason?" — "+reason:""));
+  updateModelBanner(j.ollama);
   $("settings-version").textContent="نسخة "+j.version+
    " • كل حاجة على جهازك، ميزانية صفر";
   $("model-note").textContent=model?
-   "شغال: "+j.ollama.model+" — ردود أذكى، ولسه كله على جهازك.":
-   "مش متثبت. EVE شغالة أوفلاين بقدراتها المحلية، والنموذج "+
-   "المحلي (حوالي ٣ جيجا) بيخلي الردود أذكى. التنزيل بموافقتك بس.";
+   "وضع النموذج المحلي — شغال: "+j.ollama.model+
+   " — ردود أذكى، ولسه كله على جهازك.":
+   "وضع أوفلاين"+(reason?" — "+reason:"")+
+   " النموذج المحلي (تنزيل حوالي ٣ جيجا، وحوالي ٥ جيجا فاضية "+
+   "على الهارد) بيخلي الردود أذكى. التنزيل بموافقتك بس.";
   $("tools-note").textContent=j.tools+
    " أداة. الفحص بيجربهم كلهم ويقولك لو فيه حاجة عطلانة.";
   const hasVoice=(j.tool_list||[]).some(t=>t.id==="voice");

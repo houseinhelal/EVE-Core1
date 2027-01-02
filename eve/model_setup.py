@@ -30,6 +30,14 @@ Hard rules, enforced in code (not just promised):
   ``%USERPROFILE%\\.ollama\\models``; the installer is downloaded to
   ``%LOCALAPPDATA%\\EVE\\downloads\\OllamaSetup.exe``.
 
+Installed-but-down is not an error: if ``ollama app.exe`` exists
+but the local server does not answer, the approved run starts the
+app and polls until the server is up (or says frankly that it did
+not come up) instead of asking the owner to open it by hand or
+re-downloading the installer. Before any download a disk preflight
+checks free space and refuses early, with the numbers, rather than
+failing halfway through gigabytes.
+
 Stages (``state`` in every status snapshot):
 ``idle -> awaiting_approval -> downloading_installer -> installing
 -> pulling_model -> verifying -> done`` (or ``error`` / ``cancelled``
@@ -163,6 +171,8 @@ class ModelSetup:
 
     Injectables (tests use labelled mocks for all of them):
     ``opener`` (urllib-style), ``runner`` (subprocess.run-style),
+    ``popen`` (subprocess.Popen-style, starts the Ollama app),
+    ``disk_usage`` (shutil.disk_usage-style), ``sleep_fn``,
     ``exists`` (path -> bool), ``which`` (shutil.which-style),
     ``platform`` (sys.platform-style), ``env``.
     """
@@ -170,10 +180,17 @@ class ModelSetup:
     def __init__(self, model: str = DEFAULT_MODEL, opener=None,
                  runner=None, exists=None, which=None, platform=None,
                  env: dict | None = None, host: str = OLLAMA_HOST,
-                 progress_cb=None) -> None:
+                 progress_cb=None, popen=None, disk_usage=None,
+                 sleep_fn=time.sleep, start_timeout_s: float = 30.0,
+                 poll_interval_s: float = 1.0) -> None:
         self.model = validate_model(model)
         self._opener = opener or urllib.request.urlopen
         self._runner = runner or subprocess.run
+        self._popen = popen or subprocess.Popen
+        self._disk_usage = disk_usage or shutil.disk_usage
+        self._sleep = sleep_fn
+        self._start_timeout_s = max(0.0, float(start_timeout_s))
+        self._poll_interval_s = max(0.01, float(poll_interval_s))
         self._exists = exists or (lambda p: Path(p).exists())
         self._which = which or shutil.which
         self._platform = platform if platform is not None else sys.platform
@@ -240,6 +257,7 @@ class ModelSetup:
         """{ollama_installed, server_running, model_present, ready}."""
         paths = windows_paths(self._env)
         installed = bool(self._exists(paths["ollama_exe"])
+                         or self._exists(paths["ollama_app"])
                          or self._which("ollama"))
         names = self._tags()
         server = names is not None
@@ -249,6 +267,81 @@ class ModelSetup:
                 "ready": bool(server and model_present),
                 "installed_models": names or [],
                 "paths": paths}
+
+    # -- disk preflight (before any download) ----------------------------
+    def required_free_gb(self, found: dict) -> float:
+        """Free disk the remaining work needs, 0 when nothing downloads.
+
+        Installer + model keeps the plan's frank 5 GB; a model-only
+        pull needs the model plus working margin."""
+        if not found["ollama_installed"] and not found["server_running"]:
+            return float(FREE_DISK_GB_RECOMMENDED)
+        if not found["model_present"]:
+            return round(MODELS[self.model][0] + 1.0, 1)
+        return 0.0
+
+    def _free_disk_gb(self) -> float | None:
+        """Free GB on the drive EVE/Ollama will write to, or None
+        when it cannot be measured (then we do not block on a guess)."""
+        paths = windows_paths(self._env)
+        candidates = [paths["download_dir"], paths["models_dir"],
+                      str(Path.home()), os.getcwd()]
+        for candidate in candidates:
+            probe = Path(candidate)
+            # Nearest existing ancestor: the download/models folders
+            # may not exist yet, but their drive does.
+            while not probe.exists() and probe.parent != probe:
+                probe = probe.parent
+            try:
+                return self._disk_usage(str(probe)).free / 1e9
+            except Exception:
+                continue
+        return None
+
+    def check_disk_space(self, found: dict) -> dict:
+        """Preflight: refuse early, with numbers, if disk is short."""
+        required = self.required_free_gb(found)
+        free = self._free_disk_gb() if required else None
+        result = {"required_free_gb": required,
+                  "free_gb": (round(free, 1) if free is not None
+                              else None),
+                  "ok": free is None or free >= required}
+        if not result["ok"]:
+            raise SetupError(
+                f"المساحة الفاضية على الهارد حوالي {free:.1f} جيجا بس، "
+                f"والمحتاج حوالي {required:g} جيجا عشان التنزيل يكمل "
+                "من غير ما يقطع في النص. فضّي مساحة ودوس الزرار تاني، "
+                "وما نزلتش حاجة.")
+        return result
+
+    # -- installed-but-down: start the app, then poll -------------------
+    def start_ollama_app(self) -> bool:
+        """Start ``ollama app.exe`` and poll until the server answers.
+
+        True when the server is up (already, or after starting);
+        False when the app is not there, fails to start, or does not
+        come up within the timeout. Only called from the approved
+        run / pull path, never from detect()/plan()/status()."""
+        if self._tags(timeout=1.5) is not None:
+            return True
+        app = windows_paths(self._env)["ollama_app"]
+        if not self._exists(app):
+            return False
+        self._set("installing",
+                  "Ollama متثبت بس مش شغال، بشغله أنا وبستناه يقوم…")
+        try:
+            self._popen([app], stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL)
+        except Exception:
+            return False
+        deadline = time.monotonic() + self._start_timeout_s
+        while True:
+            self._check_cancel()
+            if self._tags(timeout=1.5) is not None:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self._sleep(self._poll_interval_s)
 
     # -- stages (only reachable via run(approved=True)) ------------------
     def _check_cancel(self) -> None:
@@ -348,6 +441,10 @@ class ModelSetup:
         self._set("pulling_model",
                   f"بنزل نموذج {self.model} (حوالي "
                   f"{MODELS[self.model][0]:g} جيجا)…", 0)
+        if self._tags(timeout=2.0) is None:
+            # Fresh install whose app did not auto-start, or the
+            # owner closed it: start it ourselves and poll.
+            self.start_ollama_app()
         deadline = time.time() + 60
         while self._tags(timeout=2.0) is None:
             self._check_cancel()
@@ -355,7 +452,7 @@ class ModelSetup:
                 raise SetupError(
                     "Ollama اتثبت بس السيرفر المحلي ما قامش. اقفل EVE "
                     "وافتحها تاني، أو افتح Ollama من قائمة ابدأ مرة.")
-            time.sleep(2)
+            self._sleep(2)
         body = json.dumps({"model": self.model,
                            "stream": True}).encode("utf-8")
         request = urllib.request.Request(
@@ -447,23 +544,37 @@ class ModelSetup:
                           "ما نزلتش حاجة.", 100)
                 return {**self.status(), "approved": True,
                         "detect": found}
-            if not found["ollama_installed"]:
+            if found["ollama_installed"] and not found["server_running"]:
+                # Installed but server down: start ollama app.exe
+                # ourselves and poll; never re-download ~1 GB for
+                # nothing, and only ask the owner if that fails.
+                if not self.start_ollama_app():
+                    raise SetupError(
+                        "Ollama متثبت بس ما قامش لما شغلته. افتحه مرة "
+                        "من قائمة ابدأ وبعدين دوس الزرار تاني، ومش "
+                        "هنزل المثبت من جديد.")
+                found = self.detect()
+                if found["ready"]:
+                    proof = self.verify()
+                    self._set("done",
+                              f"تمام يا حسين، شغلت Ollama ونموذج "
+                              f"{self.model} موجود وبيرد. EVE هتستخدمه "
+                              "تلقائيًا من دلوقتي.", 100)
+                    return {**self.status(), "approved": True,
+                            "verify": proof, "detect": found}
+            # Disk preflight before a single byte downloads.
+            disk = self.check_disk_space(found)
+            if not found["ollama_installed"] and not found["server_running"]:
                 installer = self.download_installer()
                 self.install(installer)
-            elif not found["server_running"]:
-                # Installed but server down: the installer also starts
-                # the app; without it we cannot pull. Say so frankly
-                # instead of re-downloading ~1 GB for nothing.
-                raise SetupError(
-                    "Ollama متثبت بس مش شغال. افتحه مرة من قائمة ابدأ "
-                    "وبعدين دوس الزرار تاني، ومش هنزل المثبت من جديد.")
             if not found["model_present"]:
                 self.pull_model()
             proof = self.verify()
             self._set("done",
                       f"تمام يا حسين، نموذج {self.model} بقى جاهز وبيرد. "
                       "EVE هتستخدمه تلقائيًا من دلوقتي.", 100)
-            return {**self.status(), "approved": True, "verify": proof}
+            return {**self.status(), "approved": True, "verify": proof,
+                    "disk": disk}
         except SetupError as error:
             cancelled = self._cancel.is_set()
             with self._lock:

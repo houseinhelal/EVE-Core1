@@ -53,8 +53,20 @@ TARGET_RAM_BYTES = 8 * GIB  # owner's machine; assumed when detection fails
 MAX_MODEL_BYTES = 3_800_000_000
 MAX_MODEL_PARAMS_B = 4.0  # ~3B class on 8 GB; 7B+ rejected there
 
-PREFERRED_MODELS = ("llama3.2:3b", "qwen2.5:3b", "qwen2.5:1.5b",
+# qwen2.5:3b first: strongest Arabic in the ~3B class that fits 8 GB,
+# and it is the model the one-click setup installs (eve.model_setup).
+PREFERRED_MODELS = ("qwen2.5:3b", "llama3.2:3b", "qwen2.5:1.5b",
                     "llama3.2:1b", "gemma2:2b", "phi3:mini")
+
+# Probe cache lifetimes. Negative results expire fast so a model the
+# owner just installed/started is noticed within seconds; positive
+# results are trusted longer so status checks stay cheap. A failed
+# chat invalidates the cache immediately (see OllamaProvider.chat).
+PROBE_TTL_NEGATIVE_S = 15.0
+PROBE_TTL_POSITIVE_S = 60.0
+# Keep the model resident between turns instead of paying a cold
+# reload (slow on 8 GB) for every message.
+CHAT_KEEP_ALIVE = "10m"
 EMBEDDING_MODELS = ("nomic-embed-text", "all-minilm", "mxbai-embed-large")
 
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
@@ -415,7 +427,8 @@ class OllamaProvider(_LoggingProvider):
                  device: DeviceProfile | None = None,
                  ram_bytes: int | None = None,
                  allow_remote: bool | None = None,
-                 sleep_fn=time.sleep) -> None:
+                 sleep_fn=time.sleep,
+                 clock_fn=time.monotonic) -> None:
         self.host = (host or os.environ.get(
             "EVE_OLLAMA_HOST", "http://127.0.0.1:11434")).rstrip("/")
         self._opener = opener or urllib.request.urlopen
@@ -428,7 +441,9 @@ class OllamaProvider(_LoggingProvider):
             allow_remote = os.environ.get("EVE_OLLAMA_ALLOW_REMOTE") == "1"
         self.allow_remote = bool(allow_remote)
         self._sleep = sleep_fn
+        self._clock = clock_fn
         self._probe_cache: dict | None = None
+        self._probe_cached_at: float | None = None
         self.event_log: list[dict] = []
 
     # -- host safety ----------------------------------------------------
@@ -464,17 +479,40 @@ class OllamaProvider(_LoggingProvider):
         return list(self.probe(refresh=refresh).get("model_details") or [])
 
     def probe(self, refresh: bool = False) -> dict:
-        """{available, model, embedding_model, models, model_details,
-        rejected, device, budget_bytes, reason, latency_ms}."""
+        """{available, model, mode, embedding_model, models,
+        model_details, rejected, device, budget_bytes, reason,
+        latency_ms}. ``mode`` is the effective mode ("model" only
+        when a fitting chat model really answers the probe, else
+        "offline") and ``reason`` always says why, in Arabic.
+
+        Cached: 15 s when unavailable, 60 s when available, so a
+        freshly started Ollama is noticed quickly without probing
+        on every status check. ``refresh=True`` bypasses the cache.
+        """
         if self._probe_cache is not None and not refresh:
-            return dict(self._probe_cache)
+            ttl = (PROBE_TTL_POSITIVE_S
+                   if self._probe_cache.get("available")
+                   else PROBE_TTL_NEGATIVE_S)
+            age = self._clock() - (self._probe_cached_at or 0.0)
+            if age < ttl:
+                return dict(self._probe_cache)
         result = self._probe()
         self._probe_cache = result
+        self._probe_cached_at = self._clock()
         return dict(result)
+
+    def invalidate_probe(self) -> None:
+        """Drop the cached probe; the next probe really re-checks.
+
+        Called after a chat failure: a model that just failed must
+        not keep reporting itself available from a stale cache."""
+        self._probe_cache = None
+        self._probe_cached_at = None
 
     def _probe(self) -> dict:
         ram = self.device.total_ram_bytes
         base = {"provider": self.name, "available": False, "model": None,
+                "mode": "offline",
                 "embedding_model": None, "models": [], "model_details": [],
                 "rejected": [], "reason": "", "latency_ms": None,
                 "device": self.device.to_dict(),
@@ -509,7 +547,9 @@ class OllamaProvider(_LoggingProvider):
         base["embedding_model"] = select_embedding_model(details)
         model, reason = select_model(details, ram, self.forced_model)
         if model:
-            base.update(available=True, model=model)
+            base.update(available=True, model=model, mode="model",
+                        reason=f"نموذج محلي شغال: {model} على ذاكرة "
+                               f"{_ram_label(ram)}.")
             self._log_event("probe", "available", model=model,
                             detail=f"ram={_ram_label(ram)} "
                                    f"embed={base['embedding_model']}")
@@ -533,9 +573,14 @@ class OllamaProvider(_LoggingProvider):
 
     # -- chat -------------------------------------------------------------
     def _chat_options(self, task: str) -> dict:
-        ram = self.device.total_ram_bytes or TARGET_RAM_BYTES
-        return {"num_ctx": 4096 if ram > 12 * GIB else 2048,
-                "num_predict": 300,
+        # 4096 context: enough for system + recent turns + tool
+        # results on the 8 GB target with a ~3B model resident
+        # (keep_alive below); 500 predicted tokens so Arabic replies
+        # are not cut mid-sentence; repeat_penalty curbs the small
+        # model's tendency to loop phrases.
+        return {"num_ctx": 4096,
+                "num_predict": 500,
+                "repeat_penalty": 1.1,
                 "temperature": 0.2 if task in ("plan", "summarize")
                 else 0.4}
 
@@ -545,7 +590,8 @@ class OllamaProvider(_LoggingProvider):
             raise ProviderError(status["reason"] or "Ollama مش متاح")
         cleaned = normalize_messages(messages)
         payload = {"model": status["model"], "messages": cleaned,
-                   "stream": False, "options": self._chat_options(task)}
+                   "stream": False, "keep_alive": CHAT_KEEP_ALIVE,
+                   "options": self._chat_options(task)}
         last_error: Exception | None = None
         started = time.monotonic()
         for attempt in range(self.retries + 1):
@@ -579,6 +625,7 @@ class OllamaProvider(_LoggingProvider):
                 last_error = error
             if attempt < self.retries:
                 self._sleep(min(0.2 * (2 ** attempt), 1.0))
+        self.invalidate_probe()
         self._log_event("chat", "failed", model=status["model"],
                         detail=f"{type(last_error).__name__}: {last_error}")
         raise ProviderError(
@@ -664,6 +711,7 @@ class ExternalProvider(_LoggingProvider):
 
     def available(self) -> dict:
         return {"provider": self.name, "available": False, "model": None,
+                "mode": "offline",
                 "embedding_model": None, "enabled": self.enabled,
                 "reason": self._reason()}
 
@@ -698,7 +746,7 @@ class OfflineProvider(_LoggingProvider):
 
     def available(self) -> dict:
         return {"provider": self.name, "available": True, "model": None,
-                "embedding_model": None,
+                "mode": "offline", "embedding_model": None,
                 "reason": "المخ المحلي (سياق وذاكرة وأدوات) من غير "
                           "نموذج لغوي."}
 
@@ -742,4 +790,5 @@ __all__ = [
     "OfflineProvider", "build_default_providers",
     "MAX_MODEL_BYTES", "MAX_MODEL_PARAMS_B", "PREFERRED_MODELS",
     "EMBEDDING_MODELS", "TARGET_RAM_BYTES",
+    "PROBE_TTL_NEGATIVE_S", "PROBE_TTL_POSITIVE_S", "CHAT_KEEP_ALIVE",
 ]

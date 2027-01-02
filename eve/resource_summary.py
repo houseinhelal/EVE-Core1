@@ -5,8 +5,11 @@ def resource_summary() -> dict:
     try:
         from eve.hardware_discovery import discover_hardware
         r = discover_hardware(cpu_sample_seconds=0)
-    except Exception as exc:
-        return {"available": False, "reason": f"اكتشاف العتاد غير متاح: {exc}"}
+    except Exception:
+        # Internals (exception class/path) stay internal.
+        return {"available": False,
+                "reason": "مش قادر أقرا حالة الجهاز دلوقتي، "
+                          "بس ده ما يوقفش شغلي معاك."}
     cpu, mem, gpu = r.get("cpu", {}), r.get("memory", {}), r.get("gpu", {})
     total = mem.get("total_bytes"); avail = mem.get("available_bytes")
     devices = gpu.get("devices") or []
@@ -26,8 +29,15 @@ def render_resource_summary() -> str:
     if not s["available"]:
         return s["reason"]
     gpu = s["gpu"] or "مش مكتشف كارت شاشة منفصل"
+    ram = (f"رام {s['ram_total_gb']} جيجا (متاح {s['ram_available_gb']})"
+           if s["ram_total_gb"] else "حجم الرام مش معروف عندي")
+    from eve.security import resource_guard
+    guard = resource_guard(
+        (s["ram_available_gb"] or 0) * 2**30 if s["ram_available_gb"]
+        else None,
+        (s["ram_total_gb"] or 0) * 2**30 if s["ram_total_gb"] else None)
     return (f"حالة جهازك: معالج {s['cpu'] or 'غير معروف'} "
-            f"({s['cores'] or '?'} نواة)، رام {s['ram_total_gb']} جيجا "
-            f"(متاح {s['ram_available_gb']})، كارت الشاشة: {gpu}. "
+            f"({s['cores'] or '?'} نواة)، {ram}، كارت الشاشة: {gpu}. "
+            f"{guard['message_ar']} "
             "أنا بوزع مهامي على الموارد دي وبحافظ على هامش أمان، "
             "ولو رقيت الجهاز هكتشف التغيير وأعيد تقييم قدراتي.")

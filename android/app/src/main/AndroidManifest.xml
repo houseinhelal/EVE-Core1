@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- allowBackup=false: adb backup must not extract the WebView
+         localStorage holding the paired-device token.
+         usesCleartextTraffic stays true ONLY because the central
+         brain is reached over plain HTTP on the owner's home Wi-Fi
+         (no public CA exists for 192.168.x.x at zero budget);
+         MainActivity locks navigation to the bundled page so no
+         other cleartext origin can load. Never port-forward. -->
     <application android:label="EVE" android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.EVE"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>

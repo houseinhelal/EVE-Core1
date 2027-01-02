@@ -89,13 +89,24 @@ _BANNED_IMPORTS = {
     "aiohttp", "ftplib", "smtplib", "poplib", "imaplib", "telnetlib",
     "websocket", "websockets", "webbrowser", "ctypes", "multiprocessing",
     "importlib", "runpy", "code", "codeop", "pty", "paramiko",
+    # Filesystem / interpreter / deserialization power (v0.34 audit):
+    # a governed skill is pure computation.  ``import os`` alone gave
+    # environ/listdir/posix_spawn, ``pathlib`` gave read_text of any
+    # path, ``builtins`` gave eval/exec/open by attribute, and
+    # pickle/marshal are code execution by deserialization.
+    "os", "sys", "pathlib", "io", "builtins", "pickle", "marshal",
+    "shelve", "dbm", "sqlite3", "shutil", "glob", "tempfile", "gc",
+    "inspect", "threading", "_thread", "signal", "zipfile", "tarfile",
+    "zipimport", "pkgutil", "site", "atexit",
 }
 _NETWORK_IMPORTS = {
     "socket", "urllib", "http", "requests", "httpx", "aiohttp",
     "ftplib", "smtplib", "poplib", "imaplib", "telnetlib",
     "websocket", "websockets", "webbrowser", "paramiko",
 }
-_BANNED_CALLS = {"eval", "exec", "compile", "__import__", "breakpoint"}
+_BANNED_CALLS = {"eval", "exec", "compile", "__import__", "breakpoint",
+                 "globals", "locals", "vars", "getattr", "setattr",
+                 "delattr", "memoryview"}
 _BANNED_ATTRS = {
     "system", "popen", "execl", "execle", "execlp", "execlpe", "execv",
     "execve", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp",
@@ -103,7 +114,9 @@ _BANNED_ATTRS = {
     "forkpty", "kill", "remove", "unlink", "rmdir", "removedirs",
     "rename", "renames", "replace", "write_text", "write_bytes",
     "touch", "mkdir", "makedirs", "symlink", "link", "chmod", "chown",
-    "truncate",
+    "truncate", "read_text", "read_bytes", "posix_spawn",
+    "posix_spawnp", "environ", "getenv", "listdir", "scandir",
+    "walk", "glob", "rglob", "eval", "exec", "compile", "__dict__",
 }
 _BANNED_DUNDERS = {"__class__", "__subclasses__", "__globals__",
                    "__builtins__", "__code__", "__closure__"}
@@ -446,6 +459,10 @@ def safety_scan(code: str) -> dict:
                 if alias.name in _BANNED_ATTRS or alias.name in _BANNED_CALLS:
                     violate("banned_import_name", node,
                             f"importing {alias.name!r} is forbidden")
+        elif isinstance(node, ast.Name):
+            if node.id in _BANNED_DUNDERS or node.id == "__builtins__":
+                violate("dunder_escape", node,
+                        f"access to {node.id} is forbidden")
         elif isinstance(node, ast.Attribute):
             if node.attr in _BANNED_DUNDERS:
                 violate("dunder_escape", node,
@@ -458,21 +475,10 @@ def safety_scan(code: str) -> dict:
                             f"{func.id}() is forbidden in a governed skill")
                 elif func.id == "open":
                     _scan_open(node, violate, warnings)
-                elif func.id == "getattr":
-                    if len(node.args) >= 2 and isinstance(
-                            node.args[1], ast.Constant) and \
-                            node.args[1].value in (
-                                _BANNED_ATTRS | _BANNED_CALLS
-                                | _BANNED_DUNDERS):
-                        violate("banned_getattr", node,
-                                f"getattr(..., {node.args[1].value!r}) "
-                                "is forbidden")
-                    else:
-                        warnings.append({
-                            "rule": "dynamic_getattr",
-                            "line": getattr(node, "lineno", None),
-                            "message": "dynamic getattr cannot be "
-                                       "fully verified statically"})
+                # getattr/setattr/globals/vars are in _BANNED_CALLS:
+                # dynamic attribute access is how static scans get
+                # bypassed ("__cl" + "ass__"), so it is refused
+                # outright instead of warned about.
             elif isinstance(func, ast.Attribute):
                 if func.attr in _BANNED_ATTRS:
                     violate("banned_attribute_call", node,
@@ -517,10 +523,12 @@ def _scan_open(node: ast.Call, violate, warnings) -> None:
         violate("open_read_outside", node,
                 "open() of an absolute/traversing path is forbidden")
     elif not isinstance(path_node, ast.Constant):
-        warnings.append({"rule": "open_dynamic_path",
-                         "line": getattr(node, "lineno", None),
-                         "message": "open() read of a computed path "
-                                    "cannot be verified statically"})
+        # A computed read path is an any-file read (the caller's
+        # argument could be the owner's database): refuse, do not
+        # merely warn.  Literal relative reads stay allowed.
+        violate("open_dynamic_path", node,
+                "open() read of a computed path is forbidden; use a "
+                "literal relative path inside the sandbox")
 
 
 def _validate_origin(origin: str, dependencies: list[str],
@@ -1080,23 +1088,11 @@ class SkillFactory:
 
     def _run_subprocess(self, argv: list[str], cwd: Path,
                         timeout: float) -> dict:
-        start = time.monotonic()
-        try:
-            proc = subprocess.run(
-                argv, cwd=str(cwd), env=self._minimal_env(),
-                capture_output=True, text=True, timeout=timeout)
-            return {"returncode": proc.returncode, "timed_out": False,
-                    "stdout": proc.stdout, "stderr": proc.stderr,
-                    "duration_seconds": time.monotonic() - start}
-        except subprocess.TimeoutExpired as exc:
-            def _text(value) -> str:
-                if isinstance(value, bytes):
-                    return value.decode("utf-8", "replace")
-                return value or ""
-            return {"returncode": None, "timed_out": True,
-                    "stdout": _text(exc.stdout),
-                    "stderr": _text(exc.stderr),
-                    "duration_seconds": time.monotonic() - start}
+        # Bounded output + process-group kill: capture_output=True
+        # would let a printing-loop skill OOM the parent (8 GB PC).
+        from eve.security import run_bounded
+        return run_bounded(argv, cwd=cwd, env=self._minimal_env(),
+                           timeout=timeout)
 
     # -- stage 5: sandbox tests -------------------------------------------------
     def run_tests(self, name: str, version: str | None = None,

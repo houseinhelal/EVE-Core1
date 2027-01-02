@@ -2,7 +2,9 @@ package com.eve.companion
 
 import android.app.Activity
 import android.os.Bundle
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 
 /**
  * EVE standalone (lite) on the phone: the whole brain for this build is
@@ -18,6 +20,21 @@ class MainActivity : Activity() {
         val view = WebView(this)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
+        // Hardening: the bundled page talks to the LAN brain via
+        // fetch(); it never needs file/content access from other
+        // origins, and no link may navigate the WebView away from
+        // the bundled page (phishing / token-theft surface).
+        view.settings.allowFileAccessFromFileURLs = false
+        view.settings.allowUniversalAccessFromFileURLs = false
+        view.settings.allowContentAccess = false
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?, request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return true
+                return !url.startsWith("file:///android_asset/")
+            }
+        }
         view.loadUrl("file:///android_asset/index.html")
         web = view
         setContentView(view)

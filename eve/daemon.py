@@ -48,9 +48,14 @@ def _speak(text: str) -> dict:
 class EveDaemon:
     """Scheduled wake-ups over the same governed runtime."""
 
-    def __init__(self, db_path: str = "data/eve.db"):
+    def __init__(self, db_path: str = "data/eve.db", autonomy=None):
         self.runtime = ColonyRuntime(db_path=db_path)
         self.last_report_day: str | None = None
+        # Optional AutonomousCycle (eve.autonomy.build_autonomy):
+        # when wired, each tick also runs one budgeted
+        # observe->...->learn cycle.  External acts inside it stay
+        # approval-gated; the kill switch stops it entirely.
+        self.autonomy = autonomy
 
     def tick(self, today: str | None = None) -> list[str]:
         """One wake-up: what deserves the owner's attention now?"""
@@ -73,6 +78,19 @@ class EveDaemon:
                 notes.append(
                     f"عادة '{name}' سلسلتها {info['streak']} يوم "
                     "وما اتسجلتش النهاردة لسه.")
+        if self.autonomy is not None:
+            try:
+                result = self.autonomy.run_cycle()
+                summary = result["summary"]
+                if summary.get("executed") or \
+                        summary.get("awaiting_approval"):
+                    notes.append(
+                        "دورة الاستقلالية: نفذت "
+                        f"{summary.get('executed', 0)} مبادرة داخلية، "
+                        f"و{summary.get('awaiting_approval', 0)} "
+                        "مستنية موافقتك (ما اتنفذتش).")
+            except Exception as error:  # daemon must survive a bad cycle
+                notes.append(f"دورة الاستقلالية وقفت بخطأ: {error}")
         if self.last_report_day != today:
             self.last_report_day = today
             notes.append(self.runtime.handle("/summary"))

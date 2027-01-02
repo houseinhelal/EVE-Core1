@@ -76,6 +76,8 @@ class ActionQueue:
     def propose(self, kind: str, description: str, payload: str) -> int:
         if not str(kind).strip() or not str(description).strip():
             raise ValueError("an action needs a kind and a description")
+        if not isinstance(payload, str):
+            raise ValueError("payload must be text")
         if len(payload) > _MAX_PAYLOAD_CHARS:
             raise ValueError("payload too large")
         with self._lock:
@@ -132,6 +134,11 @@ class ActionQueue:
             return None
         if any(ord(char) < 32 for char in name):
             return None
+        # NTFS alternate data streams ("file.txt:hidden") and
+        # trailing dot/space (Windows silently strips them, so the
+        # file written is not the name approved).
+        if ":" in name or name != name.rstrip(". "):
+            return None
         return name
 
     @staticmethod
@@ -142,7 +149,10 @@ class ActionQueue:
             if name is None:
                 return {"error": "اسم الملف مش صالح أو خطر، ما اتكتبش حاجة."}
             target = Path(workdir) / name  # name only: no path escape
-            if target.exists():
+            if target.is_symlink() or target.exists():
+                # is_symlink first: a dangling symlink reports
+                # exists()==False but write_text would follow it
+                # outside the work folder.
                 # Never silently clobber an existing file (it could
                 # be EVE's own database or code).
                 return {"error": f"الملف {name} موجود أصلًا، "

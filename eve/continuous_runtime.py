@@ -27,7 +27,8 @@ from pathlib import Path
 JOB_STATUSES = ("pending", "running", "done", "failed", "cancelled")
 
 _SECRET_KEYS = ("token", "password", "secret", "api_key", "apikey",
-                "authorization", "credential", "private_key")
+                "authorization", "credential", "private_key",
+                "cookie", "session")
 
 
 class KillSwitchActive(RuntimeError):
@@ -35,15 +36,14 @@ class KillSwitchActive(RuntimeError):
 
 
 def redact(value):
-    """Recursively redact secret-looking values before logging."""
-    if isinstance(value, dict):
-        return {key: ("•••" if any(s in str(key).lower()
-                                   for s in _SECRET_KEYS)
-                      else redact(item))
-                for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [redact(item) for item in value]
-    return value
+    """Recursively redact secret-looking values before logging.
+
+    Delegates to eve.security.redact_mapping, which also scrubs
+    credential-shaped *strings* (Bearer tokens, API keys) hiding
+    inside innocently-named fields — key-name checks alone missed
+    those."""
+    from eve.security import redact_mapping
+    return redact_mapping(value)
 
 
 class ContinuousRuntime:
@@ -56,6 +56,10 @@ class ContinuousRuntime:
         self._now_fn = now_fn
         self.heartbeat_timeout = float(heartbeat_timeout)
         self._handlers: dict[str, Callable[[dict], object]] = {}
+        # Per-handler circuit breakers: a handler that keeps failing
+        # stops being retried on every tick (attempts/backoff in the
+        # DB still govern each job; the breaker governs the handler).
+        self._breakers: dict[str, object] = {}
         # One connection, guarded by a lock, usable from handler
         # threads (check_same_thread=False + lock is the safe pair;
         # a bare connection shared across threads is what broke the
@@ -221,6 +225,7 @@ class ContinuousRuntime:
                       and ts - last_ts <= self.heartbeat_timeout),
             "started_at": float(started) if started else None,
             "recovered_on_start": self.recovered,
+            "circuit_breakers": self.breaker_status(),
         }
 
     # -- crash recovery ----------------------------------------------
@@ -349,6 +354,18 @@ class ContinuousRuntime:
             self.audit("job_cancelled", {"job_id": int(job_id)}, now=now)
         return cancelled
 
+    def _breaker_for(self, name: str):
+        breaker = self._breakers.get(name)
+        if breaker is None:
+            from eve.security import CircuitBreaker
+            breaker = CircuitBreaker(
+                f"job:{name}", failure_threshold=3, reset_seconds=60.0)
+            self._breakers[name] = breaker
+        return breaker
+
+    def breaker_status(self) -> list[dict]:
+        return [b.status() for b in self._breakers.values()]
+
     # -- execution -----------------------------------------------------
 
     def run_once(self, *, now: float | None = None) -> dict | None:
@@ -366,6 +383,19 @@ class ContinuousRuntime:
             if row is None:
                 return None
             job = self._job_dict(row)
+            breaker = self._breaker_for(job["name"])
+            if not breaker.allow():
+                # Circuit open: defer without burning an attempt.
+                retry_after = max(1.0, breaker.retry_after())
+                with self._conn:
+                    self._conn.execute(
+                        "UPDATE jobs SET run_at=?, updated_at=? "
+                        "WHERE id=?",
+                        (ts + retry_after, ts, job["id"]))
+                deferred = self.get_job(job["id"])
+                deferred["circuit_open"] = True
+                deferred["retry_after_seconds"] = retry_after
+                return deferred
             with self._conn:
                 self._conn.execute(
                     "UPDATE jobs SET status='running', "
@@ -384,7 +414,9 @@ class ContinuousRuntime:
             result_json = json.dumps(result, ensure_ascii=False,
                                      default=str)
         except Exception as error:  # job failure, not runtime failure
+            self._breaker_for(job["name"]).record_failure()
             return self._finish_failure(job, error, ts)
+        self._breaker_for(job["name"]).record_success()
         return self._finish_success(job, result_json, ts)
 
     def _finish_success(self, job: dict, result_json: str,
@@ -421,7 +453,8 @@ class ContinuousRuntime:
 
     def _finish_failure(self, job: dict, error: Exception,
                         ts: float) -> dict:
-        message = f"{type(error).__name__}: {error}"
+        from eve.security import redact_secrets
+        message = redact_secrets(f"{type(error).__name__}: {error}")
         retry = job["attempts"] < job["max_attempts"]
         with self._lock:
             current = self.get_job(job["id"])

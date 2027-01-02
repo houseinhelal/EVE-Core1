@@ -54,7 +54,7 @@ from eve import (  # noqa: F401,E402
     actions, antivirus, backup, brain, builder, calls, coder,
     commerce, daemon, digital_income, evolve, fields, finance, gui,
     lab, life_fields, live_data, marketing, missions, office,
-    understand, voice, commands,
+    understand, voice, commands, voice_core, skill_factory,
 )
 
 
@@ -417,12 +417,18 @@ def _tool_output(tool: str, runtime, argument: str, check: bool) -> str:
     if tool == "backup":
         return _backup_output(runtime, check)
     if tool == "voice":
+        from eve.voice_core import pipeline_report
+        report = pipeline_report(runtime)
+        stages = "، ".join(
+            f"{stage['stage']}: {stage['status']}"
+            for stage in report["stages"])
         result = voice.listen()
-        if result.get("available"):
-            return (f"السمع متاح بمحرك {result['engine']}: {result['how']} "
-                    "أو قولي «ابدئي مكالمة» ونتكلم صوت جوه EVE.")
-        return (f"{result['reason']} وقولي «ابدئي مكالمة» لو عايز "
-                "محادثة صوتية جوه البرنامج.")
+        base = (f"السمع متاح بمحرك {result['engine']}: {result['how']}"
+                if result.get("available") else result["reason"])
+        return (f"{base} حالة خط الصوت (Voice Core): {stages}. "
+                "المحادثة المستمرة والمقاطعة جاهزة في العقل، "
+                "وجودة السمع والصوت حسب محركات جهازك. "
+                "قولي «ابدئي مكالمة» ونتكلم.")
     if tool == "gui":
         view = gui.ColonyView()
         active = view.activate_for("ابني لي موقع")

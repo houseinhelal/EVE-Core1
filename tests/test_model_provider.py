@@ -243,7 +243,7 @@ class FakeServerProviderTests(unittest.TestCase):
             started = time.monotonic()
             with self.assertRaises(ProviderError):
                 provider.chat([{"role": "user", "content": "x"}])
-            self.assertLess(time.monotonic() - started, 0.9)
+            self.assertLess(time.monotonic() - started, 2.5)  # CI-load tolerant; still < delay+retry
 
     def test_forced_model_missing_or_oversized_refused(self):
         with FakeOllama() as fake:

@@ -122,16 +122,27 @@ _SYSTEM_PROMPT = (
     "نكمل. مثال: حسين: مش عارف أختار الشغل ولا الدراسة. EVE: قولي "
     "دخلك ووقتك وهدفك بعد سنة ونحسبها بأرقامك، مش بالتخمين.")
 # Model replies that disclaim agency despite the wired tools: retry
-# once with a correction, then fall back to deterministic results —
-# a refusal is never passed through as EVE's answer to a task.
+# once with a correction, then auto-research (factual/task asks) or
+# deterministic results — a refusal is never passed through as
+# EVE's answer to a task.  Includes the plain capability refusals a
+# small model emits for display/create asks («ليست لدي القدرة على
+# إنشاء أو عرض جداول…», «مش قادر…», «لا أستطيع…»), not only the
+# browse/execute disclaimers.
 _AGENCY_REFUSAL = tuple(normalize_arabic(w) for w in (
     "مجرد نموذج لغوي", "نموذج لغوي فقط", "ما اقدرش اتصفح",
     "مش قادر اتصفح", "لا استطيع التصفح", "ما عنديش وصول للانترنت",
     "ليس لدي وصول الى الانترنت", "ما اقدرش انفذ مهام",
     "لا استطيع تنفيذ مهام", "انا بس بجاوب على اسئله",
+    "ليست لدي القدرة", "ليس لدي القدرة", "ليست عندي القدرة",
+    "ليس عندي القدرة", "ما عنديش القدرة", "مش قادر", "مش قادرة",
+    "لا أستطيع", "لا يمكنني", "غير قادر على", "غير قادرة على",
+    "ما أقدرش", "مقدرش",
     "as an ai language model", "i cannot browse",
     "i can't browse", "i do not have internet access",
     "i cannot execute tasks", "text-only", "text only assistant",
+    "i am unable to", "i'm unable to", "i cannot create",
+    "i can't create", "i cannot display", "i can't display",
+    "i do not have the ability",
 ))
 # Hard safety gate (rules, never the model): executing money moves,
 # publishing in his name, deletion, or sending messages. Discussing
@@ -227,18 +238,58 @@ _NO_RESEARCH = tuple(normalize_arabic(w) for w in (
 ))
 
 
+# Sports standings change every matchday, so they are time-sensitive
+# even with a model present — the model must not answer them from
+# memory (or refuse to «display a table»).  The query is pinned to
+# the current season, never a guessed calendar year.
+_STANDINGS_LEAGUES = tuple(
+    (normalize_arabic(marker), league) for marker, league in (
+        ("الاسباني", "La Liga"), ("اسباني", "La Liga"),
+        ("لا ليجا", "La Liga"), ("la liga", "La Liga"),
+        ("الانجليزي", "Premier League"),
+        ("بريميير ليج", "Premier League"),
+        ("premier league", "Premier League"),
+        ("المصري", "Egyptian Premier League"),
+        ("الايطالي", "Serie A"), ("serie a", "Serie A"),
+        ("الالماني", "Bundesliga"), ("bundesliga", "Bundesliga"),
+        ("الفرنسي", "Ligue 1"), ("ligue 1", "Ligue 1"),
+        ("السعودي", "Saudi Pro League"),
+        ("ابطال اوروبا", "Champions League"),
+        ("champions league", "Champions League"),
+    ))
+_STANDINGS_MARKERS = tuple(normalize_arabic(w) for w in (
+    "جدول ترتيب", "ترتيب الدوري", "جدول الدوري", "ترتيب الفرق",
+    "جدول الفرق", "standings", "league table",
+))
+
+
+def _sports_standings_query(text: str, norm: str) -> str | None:
+    league = next((name for marker, name in _STANDINGS_LEAGUES
+                   if marker in norm), None)
+    if not (any(w in norm for w in _STANDINGS_MARKERS)
+            or (league and any(w in norm for w in
+                               ("جدول", "ترتيب", "table")))):
+        return None
+    if league:
+        return f"{league} standings current season"
+    return f"{text.strip()} standings current season"
+
+
 def auto_research_trigger(text: str, model_available: bool = False
                           ) -> dict | None:
     """{kind, query} when EVE should research on her own initiative.
 
     With a model present: ONLY time-sensitive facts (news/prices/
-    today's events) preempt it — general factual questions and
-    capability talk go to the model, which may itself tool-call
-    research.  Offline: factual questions and capability requests
-    also research, since no model can answer them."""
+    today's events, sports standings) preempt it — general factual
+    questions and capability talk go to the model, which may itself
+    tool-call research.  Offline: factual questions and capability
+    requests also research, since no model can answer them."""
     norm = normalize_arabic(text)
     if not norm or any(w in norm for w in _NO_RESEARCH):
         return None
+    standings = _sports_standings_query(text, norm)
+    if standings:
+        return {"kind": "recent_or_current", "query": standings}
     if any(w in norm for w in _TIME_SENSITIVE) or re.search(
             r"\b(?:اخبار|أخبار)\b.*\b20(2[4-9]|3\d)\b", norm):
         return {"kind": "recent_or_current", "query": text.strip()}
@@ -335,13 +386,48 @@ def tool_schemas() -> list[dict]:
         for name in _TOOL_NAMES]
 
 
+def _embedded_json_objects(text: str):
+    """(start, end, data) for every JSON object embedded anywhere in
+    ``text`` — after a ``JSON:``/``TOOL_CALL:`` label, inside a
+    fenced block, or surrounded by prose.  ``raw_decode`` respects
+    nested objects and braces inside strings; a ``{`` that does not
+    start valid JSON is skipped, not fatal."""
+    decoder = json.JSONDecoder()
+    index = 0
+    while index < len(text):
+        start = text.find("{", index)
+        if start < 0:
+            return
+        try:
+            data, end = decoder.raw_decode(text[start:])
+        except ValueError:
+            index = start + 1
+            continue
+        yield start, start + end, data
+        index = start + end
+
+
+def _is_tool_like(data) -> bool:
+    """A parsed object shaped like a tool call (valid tool or not):
+    {"tool":..}, {"tool_calls":[..]}, or {"name":<tool>,
+    "arguments":..}.  Ordinary JSON data is not tool-like."""
+    if not isinstance(data, dict):
+        return False
+    if "tool" in data or "tool_calls" in data:
+        return True
+    return (data.get("name") in _TOOL_NAMES
+            and ("arguments" in data or "args" in data))
+
+
 def parse_tool_calls(result: dict) -> list[dict]:
     """[{name, arguments}] from native tool_calls or content JSON.
 
     Content forms accepted (small local models emit all of these):
     a bare {"tool":..,"arguments":{..}} object, {"tool_calls":[...]},
-    a fenced ```json block, or a TOOL_CALL: {...} line.  Ordinary
-    prose that merely mentions JSON is not a tool call."""
+    a fenced ```json block, a ``JSON: {...}`` or ``TOOL_CALL: {...}``
+    label, and prose with the JSON embedded anywhere in it
+    («تمام، هدوّر JSON: {...}»).  Ordinary prose that merely
+    mentions JSON, and JSON naming an unknown tool, are not calls."""
     calls: list[dict] = []
 
     def add(name, arguments):
@@ -350,48 +436,84 @@ def parse_tool_calls(result: dict) -> list[dict]:
                 arguments = json.loads(arguments)
             except ValueError:
                 arguments = {"argument": arguments}
-        if name in _TOOL_NAMES and isinstance(arguments, dict):
+        if name in _TOOL_NAMES and isinstance(arguments, dict) \
+                and len(calls) < 3:
             calls.append({"name": name, "arguments": arguments})
 
-    for raw in (result.get("tool_calls") or []):
-        if not isinstance(raw, dict):
-            continue
-        fn = raw.get("function") if isinstance(
-            raw.get("function"), dict) else raw
-        add(fn.get("name"), fn.get("arguments") or {})
-    if calls:
-        return calls[:3]
-    text = str(result.get("text") or "").strip()
-    candidates = []
-    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text,
-                       re.DOTALL)
-    if fenced:
-        candidates.append(fenced.group(1))
-    labelled = re.search(r"TOOL_CALL:\s*(\{.*\})", text, re.DOTALL)
-    if labelled:
-        candidates.append(labelled.group(1))
-    if text.startswith("{") and text.endswith("}"):
-        candidates.append(text)
-    for candidate in candidates:
-        try:
-            data = json.loads(candidate)
-        except ValueError:
-            continue
+    def add_data(data):
         if not isinstance(data, dict):
-            continue
+            return
         batch = data.get("tool_calls")
         if isinstance(batch, list):
             for raw in batch:
                 if isinstance(raw, dict):
                     fn = raw.get("function") if isinstance(
                         raw.get("function"), dict) else raw
-                    add(fn.get("name"), fn.get("arguments") or {})
+                    add(fn.get("name") or fn.get("tool"),
+                        fn.get("arguments") or fn.get("args") or {})
         else:
             add(data.get("tool") or data.get("name"),
                 data.get("arguments") or data.get("args") or {})
-        if calls:
+
+    for raw in (result.get("tool_calls") or []):
+        if not isinstance(raw, dict):
+            continue
+        fn = raw.get("function") if isinstance(
+            raw.get("function"), dict) else raw
+        add(fn.get("name") or fn.get("tool"),
+            fn.get("arguments") or fn.get("args") or {})
+    if calls:
+        return calls[:3]
+    text = str(result.get("text") or "")
+    for _start, _end, data in _embedded_json_objects(text):
+        if _is_tool_like(data):
+            add_data(data)
+        if len(calls) >= 3:
             break
     return calls[:3]
+
+
+# Raw tool JSON must never reach the owner as a reply: valid calls
+# are executed, invalid/labelled/embedded ones are retried once and
+# then stripped or replaced by a deterministic fallback.
+_RAW_TOOL_JSON = re.compile(
+    r"(?i)\b(?:JSON|TOOL_CALL)\s*:\s*\{"
+    r"|[\"']tool(?:_calls)?[\"']\s*:")
+
+
+def _looks_like_raw_tool_json(text: str) -> bool:
+    text = str(text or "")
+    if _RAW_TOOL_JSON.search(text):
+        return True
+    return any(_is_tool_like(data)
+               for _s, _e, data in _embedded_json_objects(text))
+
+
+def _strip_tool_json(text: str) -> str:
+    """``text`` with every tool-like JSON object (and its JSON:/
+    TOOL_CALL: label or code fence) removed; prose around it kept."""
+    text = str(text or "")
+    spans = [(start, end)
+             for start, end, data in _embedded_json_objects(text)
+             if _is_tool_like(data)]
+    for start, end in reversed(spans):
+        label = re.search(r"(?i)(?:JSON|TOOL_CALL)\s*:\s*$",
+                          text[:start])
+        fence = re.search(r"```(?:json)?\s*$", text[:start])
+        cut = min([m.start() for m in (label, fence) if m],
+                  default=start)
+        tail = re.match(r"\s*```", text[end:])
+        text = text[:cut] + text[end + (tail.end() if tail else 0):]
+    if _RAW_TOOL_JSON.search(text):
+        # Malformed tool JSON raw_decode could not span: drop from
+        # the label/key to the end rather than leak a fragment.
+        match = _RAW_TOOL_JSON.search(text)
+        cut = match.start()
+        brace = text.rfind("{", 0, cut)
+        if brace >= 0 and not text[brace:cut].strip(" \t\n{"):
+            cut = brace
+        text = text[:cut]
+    return re.sub(r"\n{3,}", "\n\n", text).strip(" \t\n`")
 
 
 class ConversationEngine:
@@ -421,6 +543,7 @@ class ConversationEngine:
         self.runtime = runtime
         self._tool_runner = tool_runner
         self._model_error: str | None = None
+        self._model_refused = False
         self._last_research: dict | None = None
 
     # -- plumbing ---------------------------------------------------------
@@ -772,8 +895,15 @@ class ConversationEngine:
         with context + memory injected. Returns the router result
         only when a real model produced it; None means the caller
         must use the declared offline fallback (``_model_error``
-        says why when a model was present but failed)."""
+        says why when a model was present but failed, and
+        ``_model_refused`` marks a capability refusal that survived
+        the correction retry, for the auto-research fallback).
+        Raw tool JSON never leaves this method as reply text: a
+        valid call is handed to the tool loop stripped of its JSON,
+        anything else is retried once, then stripped to its prose
+        or dropped for a deterministic fallback."""
         self._model_error = None
+        self._model_refused = False
         if not self.model_available():
             return None
         facts = self.memory.recall(text, limit=4, session_id=cid)
@@ -818,26 +948,97 @@ class ConversationEngine:
                 self._model_error = result.get("error") or (
                     "النموذج ما رجعش رد صالح، فوقعنا للأوفلاين المعلن")
                 return None
-            reply_norm = normalize_arabic(str(result["text"]))
-            if any(w in reply_norm for w in _AGENCY_REFUSAL):
+            raw_text = str(result.get("text") or "")
+            calls = parse_tool_calls(result)
+            stripped = _strip_tool_json(raw_text)
+            refused = any(w in normalize_arabic(raw_text)
+                          for w in _AGENCY_REFUSAL)
+            raw_json = _looks_like_raw_tool_json(raw_text)
+            if calls and tools:
+                # Valid call for the tool loop (JSON:/embedded/prose
+                # forms included): execute it; its JSON is stripped
+                # from the text so it can never be shown as a reply.
+                result = dict(result)
+                result["text"] = stripped
+                result["tool_calls"] = calls
+                result["memory_methods"] = sorted(
+                    {f.get("method", "?") for f in facts})
+                return result
+            if refused or raw_json or calls:
+                # Capability refusal, malformed/unknown tool JSON, or
+                # a tool call where no loop will execute it (direct
+                # synthesis/greeting): correct once, explicitly.
                 if attempt == 0:
-                    # Small-model Q&A reflex: correct once, explicitly.
-                    messages[0] = {"role": "system", "content":
-                                   system + "\nتصحيح إلزامي: انت وكيل "
-                                   "بأدوات وإنترنت وصنع أدوات مربوطة "
-                                   "فعلًا، والنتائج اللي فوق حقيقية. "
-                                   "ما ترفضيش وما تقوليش إنك نموذج "
-                                   "لغوي بس؛ نفذي/لخصي من النتائج."}
+                    correction = (
+                        "\nتصحيح إلزامي: انت وكيل بأدوات وإنترنت وصنع "
+                        "أدوات مربوطة فعلًا، والنتائج اللي فوق حقيقية. "
+                        "ما ترفضيش وما تقوليش إنك ما تقدريش تعرضي أو "
+                        "تنشئي؛ نفذي/لخصي من النتائج، ولو محتاجة "
+                        "معلومة حديثة اطلبي أداة research بـ JSON "
+                        "الأداة بس بدل الرفض."
+                        if refused else
+                        "\nتصحيح أداة: الرد اللي فات كان JSON أداة "
+                        "غير صالحة أو في غير محله. ردّي بنص عادي "
+                        "يرد على حسين، أو JSON أداة من القائمة بس "
+                        "لو محتاجة أداة فعلًا.")
+                    messages[0] = {"role": "system",
+                                   "content": system + correction}
                     continue
+                if raw_json and not refused and stripped:
+                    # Strip salvage: keep the prose, drop the JSON.
+                    result = dict(result)
+                    result["text"] = stripped
+                    result["tool_calls"] = []
+                    result["memory_methods"] = sorted(
+                        {f.get("method", "?") for f in facts})
+                    return result
+                self._model_refused = refused
                 self._model_error = (
-                    "النموذج أصر على رفض الوكالة (Q&A-only) رغم "
-                    "التصحيح، فاستخدمت النتائج الحتمية بدل رفضه")
+                    "النموذج أصر على رفض القدرة/الوكالة رغم "
+                    "التصحيح، فما عرضتش رفضه على حسين"
+                    if refused else
+                    "النموذج أصر على JSON أداة خام/غير صالحة رغم "
+                    "التصحيح، فما عرضتهاش على حسين")
                 return None
             result = dict(result)
-            result["tool_calls"] = parse_tool_calls(result)
+            result["tool_calls"] = calls
             result["memory_methods"] = sorted(
                 {f.get("method", "?") for f in facts})
             return result
+        return None
+
+    @staticmethod
+    def _refusal_research_query(text: str, ctx: dict) -> str | None:
+        """Query for the auto-research fallback after a model
+        capability refusal, or None when researching makes no sense
+        (opinion/feelings/memory/personal chat stay conversation —
+        the caller then uses the deterministic offline reply, still
+        never the refusal itself)."""
+        norm = normalize_arabic(text)
+        if not norm or any(w in norm for w in _NO_RESEARCH):
+            return None
+        if offensive_refusal(norm) is not None \
+                or safety_execution_gate(norm) is not None:
+            return None  # a safety refusal is never researched around
+        trigger = auto_research_trigger(text, model_available=False)
+        if trigger:
+            return trigger["query"]
+        if any(w in norm for w in ("مش قادر", "مش قادره",
+                                   "لا استطيع", "ما اقدرش")):
+            return None  # owner describing himself, not a factual ask
+        topic = str(ctx.get("topic") or "")
+        if len(norm.split()) <= 3 and topic and any(
+                w in normalize_arabic(topic) for w in
+                ("standings", "دوري", "جدول", "ترتيب")):
+            # «السنة دي» after a standings turn: research the topic.
+            return topic
+        factual = tuple(normalize_arabic(w) for w in (
+            "جدول", "ترتيب", "معلومات", "اعرض", "وريني", "هات",
+            "ابحث", "دور على", "اخبار", "سعر", "نتيجه", "ماتش",
+            "دوري", "قارن", "لخص", "اشرح"))
+        if any(w in norm for w in factual) or "؟" in text \
+                or "?" in text:
+            return text.strip()
         return None
 
     def _model_tool_loop(self, cid: str, text: str, ctx: dict,
@@ -858,15 +1059,32 @@ class ConversationEngine:
             meta = self._model_reply(cid, text, ctx, extra=note,
                                      tools=tool_schemas())
             if meta is None:
+                if not parts and self._model_refused and not any(
+                        marker in note for marker in
+                        ("نتائج المصادر", "نفذت الأدوات", "حللت الملف")):
+                    # Refusal survived the correction retry: research
+                    # it ourselves instead of showing the refusal.
+                    # (_research_turn synthesizes from sources, or
+                    # returns the cited summary deterministically if
+                    # the model refuses again there.)
+                    query = self._refusal_research_query(text, ctx)
+                    if query:
+                        reply, research_meta, _result = \
+                            self._research_turn(
+                                cid, text, query, ctx,
+                                kind="refusal_fallback")
+                        self.context.set_topic(cid, query)
+                        return reply, research_meta, ["research"]
                 break
             calls = meta.get("tool_calls") or []
             if not calls:
-                text_out = str(meta.get("text") or "")
-                if text_out.strip().startswith("{") and (
-                        '"tool"' in text_out
-                        or '"tool_calls"' in text_out):
-                    # Malformed/unknown tool call: correct once,
-                    # never pass raw JSON to the owner as a reply.
+                # Backstop (``_model_reply`` already guards this):
+                # strip any raw tool JSON, retry once if nothing
+                # but JSON came back, never show it to the owner.
+                text_out = _strip_tool_json(
+                    str(meta.get("text") or ""))
+                if not text_out and _looks_like_raw_tool_json(
+                        str(meta.get("text") or "")):
                     if "تصحيح أداة" in note:
                         break
                     note = (extra + "\nتصحيح أداة: الرد اللي فات كان "
@@ -1033,6 +1251,7 @@ class ConversationEngine:
         model_meta: dict | None = None
         tool_selection: dict | None = None
         self._model_error = None
+        self._model_refused = False
         self._last_research = None
         # Model-first routing: with a model present, rules keep only
         # hard safety execution, anchored state commands, and

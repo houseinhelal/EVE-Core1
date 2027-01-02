@@ -47,6 +47,28 @@ class BuildInfoTests(unittest.TestCase):
         self.assertEqual(info["build_sha"], SHA)
         self.assertTrue(info["build_source"].startswith("file:"))
 
+    def test_build_file_with_windows_bom_and_crlf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stamp = Path(tmp) / "build_sha.txt"
+            stamp.write_bytes(b"\xef\xbb\xbf" + SHA.encode() + b"\r\n")
+            info = build_info(env={}, search_paths=[stamp])
+        self.assertEqual(info["build_sha"], SHA)
+        self.assertEqual(info["build"], f"{__version__}+b12cf34")
+
+    def test_spec_bundles_stamp_and_workflow_asserts_it(self):
+        # Static contract: the exe must not silently ship with
+        # "build unknown" because pyinstaller ran from another cwd
+        # or the stamp step produced an empty file.
+        spec = (ROOT / "eve.spec").read_text(encoding="utf-8")
+        self.assertIn("SPECPATH", spec)
+        self.assertIn('(_stamp, "eve")', spec)
+        self.assertIn('(_stamp, ".")', spec)
+        self.assertIn("build_sha.txt", spec)
+        workflow = (ROOT / ".github/workflows/windows.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("git rev-parse HEAD > eve/build_sha.txt", workflow)
+        self.assertIn("test -s eve/build_sha.txt", workflow)
+
     def test_unknown_is_honest_and_invalid_is_rejected(self):
         info = build_info(env={"EVE_BUILD_SHA": "not-a-sha!!"},
                           search_paths=[Path("/nonexistent/build_sha.txt")])

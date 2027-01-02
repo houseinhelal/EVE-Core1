@@ -1027,6 +1027,7 @@ class ColonyRuntime:
             "executed": self.stats.executed,
             "blocked": self.stats.blocked,
             "events_remembered": memory.count(),
+            "resources": __import__("eve.resource_summary",fromlist=["resource_summary"]).resource_summary(),
             "stimuli_remembered": memory.count_by_type(EventType.STIMULUS_RECEIVED),
         }
 

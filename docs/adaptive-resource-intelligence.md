@@ -1,0 +1,2 @@
+# Adaptive Resource Intelligence v0.33
+Hardware discovery (CPU/RAM/GPU/storage/network, Windows/Android/Linux adapters, unavailable=None+reason), adaptive monitoring, resource allocation/priorities/predictive planning/history learning with rollback, adaptive model selection refusing oversized, capability assessment proof-required linked Self-Model, upgrade detection changelog, graceful degradation, user summary hidden internals. Stdlib only, zero budget. GPU/sensors honest unavailable when not detected; simulated tests labeled separate real hardware.

@@ -1015,9 +1015,12 @@ class ColonyRuntime:
 
     def status(self) -> dict:
         from eve import __version__
+        from eve.build_info import build_info
         memory = self.colony.memory
         return {
             "version": __version__,
+            "build_sha": build_info()["build_sha"],
+            "build": build_info()["build"],
             "turns": len(self.history) // 2,
             "uptime_seconds": round(self.stats.uptime_seconds, 2),
             "cycles": self.stats.cycles,

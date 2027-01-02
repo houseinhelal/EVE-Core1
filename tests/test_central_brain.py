@@ -13,6 +13,7 @@ from unittest import mock
 from eve.context_manager import ContextManager
 from eve.conversation import ConversationEngine, classify_speech_act
 from eve.memory_system import MemorySystem
+from eve.model_provider import GIB
 from eve.model_router import (ModelRouter, OfflineProvider,
                               OllamaProvider, ProviderError, model_fits)
 from eve.reasoning import ReasoningEngine
@@ -88,14 +89,19 @@ class ModelRouterTests(unittest.TestCase):
         self.assertFalse(model_fits("llama3.1:8b")[0])
         self.assertFalse(model_fits("big:3b", 9_000_000_000)[0])
         self.assertTrue(model_fits("qwen2.5:3b", 1_900_000_000)[0])
-        provider = OllamaProvider(opener=fake_opener_factory(
+        # Pin the owner's 8GB machine: without ram_bytes the provider
+        # detects the HOST's RAM, so on a 16GB CI runner the 8B model
+        # fits and this test fails while passing on an 8GB PC.
+        provider = OllamaProvider(ram_bytes=8 * GIB,
+                                  opener=fake_opener_factory(
             {"models": [{"name": "llama3.1:8b", "size": 4_700_000_000}]}))
         status = provider.probe()
         self.assertFalse(status["available"])
         self.assertIn("8 جيجا", status["reason"])
 
     def test_ollama_probe_and_chat_via_fake_opener(self):
-        provider = OllamaProvider(opener=fake_opener_factory(
+        provider = OllamaProvider(ram_bytes=8 * GIB,
+                                  opener=fake_opener_factory(
             {"models": [{"name": "qwen2.5:3b", "size": 1_900_000_000},
                         {"name": "nomic-embed-text", "size": 274_000_000}]},
             {"message": {"content": "أهلًا حسين"}}))

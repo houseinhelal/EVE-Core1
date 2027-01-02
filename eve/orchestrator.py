@@ -459,11 +459,14 @@ def run_tool(tool: str, runtime=None, argument: str = "",
 def self_check(runtime=None) -> dict:
     """Exercise every tool with a safe probe and name the broken ones."""
     from eve import __version__
+    from eve.build_info import build_info
     results = [run_tool(tool, runtime=runtime, check=True) for tool in TOOLS]
     broken = [{"tool": r["tool"], "label": r["label"], "error": r["error"]}
               for r in results if not r["ok"]]
     return {
         "version": __version__,
+        "build_sha": build_info()["build_sha"],
+        "build": build_info()["build"],
         "tools": len(TOOLS),
         "healthy": len(TOOLS) - len(broken),
         "broken": broken,
@@ -577,9 +580,12 @@ def ollama_chat(prompt: str, history: list | None = None,
     if history:
         context = "\n".join(f"{who}: {text}" for who, text in history[-6:])
     full = (
-        "انت EVE، مساعد حسين، بتتكلمي مصري بسيط وصريح من غير مجاملة. "
-        "ما توعديش بدخل أو ربح، وما تنفذيش فلوس أو نشر أو حذف. "
-        "لو مش متأكدة قولي كده. رد قصير وعملي.\n"
+        "انت EVE، وكيل مستقل على جهاز حسين بأدوات حقيقية وإنترنت "
+        "وبحث بمصادر وصنع أدوات في sandbox، مش Q&A بس ومش نص بس؛ "
+        "نفذي المهام بالأدوات وكملّي من نتائجها، وابحثي تلقائيًا "
+        "للمعلومة الحديثة/غير المؤكدة. ممنوع تقولي ما تقدريش تتصفحي "
+        "أو تنفذي. الموافقة بس قبل فلوس/نشر/حذف/إرسال/عقود. "
+        "بتتكلمي مصري بسيط وصريح، وما توعديش بدخل أو ربح.\n"
         + (f"كلامنا اللي فات:\n{context}\n" if context else "")
         + f"حسين: {prompt}\nEVE:")
     body = json.dumps({

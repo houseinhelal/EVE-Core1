@@ -13,7 +13,14 @@
 # - webview (pywebview) is a hidden import inside eve_app.main(); list
 #   it explicitly so the native window ships instead of the fallback.
 # - a.datas is passed to EXE so bundled docs actually land in the exe.
+import os
 from PyInstaller.utils.hooks import collect_submodules
+
+# Build SHA stamped by CI (eve/build_sha.txt from GITHUB_SHA); bundled
+# so the exe can show version+build. Absent locally = build unknown.
+_datas = [("docs", "docs")]
+if os.path.exists("eve/build_sha.txt"):
+    _datas.append(("eve/build_sha.txt", "eve"))
 
 hiddenimports = collect_submodules("eve") + ["webview"]
 
@@ -21,7 +28,7 @@ a = Analysis(
     ["eve_app.py"],
     pathex=["."],
     binaries=[],
-    datas=[("docs", "docs")],
+    datas=_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     runtime_hooks=[],

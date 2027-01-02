@@ -224,8 +224,9 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
                 "ذاكرتي عندك، وبشتغل من غير نت في أغلب الحاجات، "
                 "وبصراحة من غير مجاملة.")
     if any(p in norm for p in ("نسختك", "اصدارك", "فيرجن", "version")):
-        from eve import __version__
-        return f"نسختي الحالية: {__version__}. الرقم ده ظاهر في الواجهة فوق كمان."
+        from eve.build_info import version_string
+        return (f"نسختي الحالية: {version_string()}. "
+                "الرقم ده ظاهر في الواجهة فوق كمان.")
     if any(p in norm for p in ("الساعه كام", "الوقت كام", "النهارده ايه",
                                "تاريخ النهارده", "اليوم ايه")):
         now = datetime.now()

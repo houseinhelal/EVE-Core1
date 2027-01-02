@@ -6,7 +6,7 @@
 [Setup]
 AppId={{8E7A1C42-5B3D-4F6A-9E21-0E7EC0126026}
 AppName=EVE
-AppVersion=0.30.0
+AppVersion=0.32.0
 AppPublisher=Housein
 DefaultDirName={autopf}\EVE
 DefaultGroupName=EVE

@@ -6,7 +6,7 @@
 [Setup]
 AppId={{8E7A1C42-5B3D-4F6A-9E21-0E7EC0126026}
 AppName=EVE
-AppVersion=0.27.0
+AppVersion=0.30.0
 AppPublisher=Housein
 DefaultDirName={autopf}\EVE
 DefaultGroupName=EVE
@@ -35,3 +35,6 @@ Name: "{autodesktop}\EVE"; Filename: "{app}\EVE.exe"; WorkingDir: "{localappdata
 
 [Run]
 Filename: "{app}\EVE.exe"; Description: "تشغيل EVE"; WorkingDir: "{localappdata}\EVE"; Flags: nowait postinstall skipifsilent
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "EVE"; ValueData: """{app}\EVE.exe"" --central"; Flags: uninsdeletevalue

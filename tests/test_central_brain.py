@@ -410,8 +410,10 @@ class ConversationTests(unittest.TestCase):
         result = engine.respond("احكيلي عن يومك وحياتك عموما كده")
         self.assertEqual(result["mode"], "model")
         self.assertEqual(result["reply"], "رد النموذج المحلي")
-        # Deterministic acts stay deterministic even with a model.
-        self.assertEqual(engine.respond("ازيك")["mode"], "offline")
+        # General conversation (incl. greetings) goes through the
+        # model when one is available; safety/task acts stay rules.
+        self.assertEqual(engine.respond("ازيك")["mode"], "model")
+        self.assertEqual(engine.respond("وقف")["mode"], "offline")
 
     def test_classify_speech_acts(self):
         cases = {"ازيك": "greeting", "ايه مهامك؟": "question",

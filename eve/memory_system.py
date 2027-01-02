@@ -133,6 +133,25 @@ class MemorySystem:
             self._conn.executescript(_SCHEMA)
             self._conn.commit()
 
+    def set_embedder(self, embedder) -> None:
+        """Attach/replace the embeddings hook after construction
+        (e.g. the router discovered an embedding model later).
+        ``None`` returns recall to declared lexical TF-IDF."""
+        self._embedder = embedder
+
+    def semantic_status(self) -> dict:
+        """Honest retrieval capability: embeddings only count when a
+        hook is attached AND entries actually carry vectors."""
+        with self._lock:
+            total, embedded = self._conn.execute(
+                "SELECT COUNT(*), SUM(embedding IS NOT NULL)"
+                " FROM cb_memory WHERE status = 'active'"
+                " AND layer = 'long'").fetchone()
+        return {"embedder_attached": self._embedder is not None,
+                "embedded_entries": int(embedded or 0),
+                "total_entries": int(total or 0),
+                "fallback": "lexical-tfidf+synonyms"}
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
@@ -343,32 +362,62 @@ class MemorySystem:
         if not candidates:
             return []
         query_vector = self._embed(query)
-        embedded = [(r, json.loads(r["embedding"]))
-                    for r in candidates if r["embedding"]]
-        if query_vector and embedded:
+        embedded: list[tuple] = []
+        lexical_rows = []
+        if query_vector:
+            # Lazily backfill vectors for entries stored before an
+            # embedding model existed (bounded per recall), so the
+            # semantic path covers old memory too, not just new.
+            backfilled = 0
+            for row in candidates:
+                vector = None
+                if row["embedding"]:
+                    try:
+                        vector = json.loads(row["embedding"])
+                    except (ValueError, TypeError):
+                        vector = None
+                elif backfilled < 50 and row["layer"] == "long":
+                    vector = self._embed(row["text"])
+                    if vector:
+                        backfilled += 1
+                        with self._lock:
+                            self._conn.execute(
+                                "UPDATE cb_memory SET embedding = ?"
+                                " WHERE id = ?",
+                                (json.dumps(vector), row["id"]))
+                            self._conn.commit()
+                if vector and len(vector) == len(query_vector):
+                    embedded.append((row, vector))
+                else:
+                    lexical_rows.append(row)
+        else:
+            lexical_rows = list(candidates)
+        ranked = []
+        if embedded:
             def cosine(vec: list[float]) -> float:
                 dot = sum(a * b for a, b in zip(query_vector, vec))
                 norm = (math.sqrt(sum(a * a for a in query_vector))
                         * math.sqrt(sum(b * b for b in vec))) or 1.0
                 return dot / norm
-            scored = [{**self._public(r), "score": round(cosine(v), 4),
-                       "method": "embedding"}
-                      for r, v in embedded]
-            scored = [s for s in scored if s["score"] > 0.2]
-            scored.sort(key=lambda s: s["score"], reverse=True)
-            if scored:
-                return scored[:max(0, int(limit))]
-        scores = lexical_scores(
-            expand_tokens(tokenize(query)),
-            [expand_tokens(tokenize(r["text"])) for r in candidates])
-        # Confidence/kind weighting: owner facts outrank inferences.
-        ranked = []
-        for row, score in zip(candidates, scores):
-            if score <= 0:
-                continue
-            weight = 0.7 + 0.3 * float(row["confidence"])
-            ranked.append({**self._public(row),
-                           "score": round(score * weight, 4),
-                           "method": "lexical-tfidf+synonyms"})
+            for row, vector in embedded:
+                score = cosine(vector)
+                if score > 0.2:
+                    ranked.append({**self._public(row),
+                                   "score": round(score, 4),
+                                   "method": "embedding"})
+        if lexical_rows:
+            # Entries without a usable vector still compete lexically;
+            # every result labels the method that actually scored it.
+            scores = lexical_scores(
+                expand_tokens(tokenize(query)),
+                [expand_tokens(tokenize(r["text"]))
+                 for r in lexical_rows])
+            for row, score in zip(lexical_rows, scores):
+                if score <= 0:
+                    continue
+                weight = 0.7 + 0.3 * float(row["confidence"])
+                ranked.append({**self._public(row),
+                               "score": round(score * weight, 4),
+                               "method": "lexical-tfidf+synonyms"})
         ranked.sort(key=lambda s: s["score"], reverse=True)
         return ranked[:max(0, int(limit))]

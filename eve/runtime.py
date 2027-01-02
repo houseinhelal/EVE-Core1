@@ -64,6 +64,7 @@ class ColonyRuntime:
         self._ollama_status: dict | None = None
         self._lock = threading.RLock()
         self._engine = None
+        self._via_engine = False
         self.conversation_id = 'desktop'
 
     def handle(self, text: str) -> str:
@@ -73,6 +74,7 @@ class ColonyRuntime:
             return self._handle_locked(text)
 
     def _handle_locked(self, text: str) -> str:
+        self._via_engine = False
         try:
             reply = self._handle(text)
         except Exception as error:  # frank, not silent
@@ -80,27 +82,68 @@ class ColonyRuntime:
                      "طلبك ما اتنفذش، جرب تاني أو قوله بصيغة تانية.")
         line = text.strip()
         if line and reply:
-            self._last_topic = line
+            # A password the owner asks us to measure must not be
+            # persisted in history/context/memory — redact before
+            # anything stores the turn (the reply never echoes it).
+            stored_line = self._redact_secrets(line)
+            self._last_topic = stored_line
             self.history = (self.history
-                            + [("حسين", line), ("EVE", reply)])[-24:]
+                            + [("حسين", stored_line), ("EVE", reply)])[-24:]
             import re
             task = re.search(r"(?:مهمة|Task) #(\d+)", reply)
             if task:
                 self._last_task_id = int(task.group(1))
-            try:
-                engine = self._conversation_engine()
-                engine.context.add_message(
-                    self.conversation_id, "user", line)
-                engine.context.add_message(
-                    self.conversation_id, "assistant", reply)
-                engine.memory.maybe_extract_and_store(
-                    line, session_id=self.conversation_id)
-            except Exception:
-                pass
+            if not self._via_engine:
+                # The engine records its own turns; recording again
+                # here would duplicate every model conversation turn.
+                try:
+                    engine = self._conversation_engine()
+                    engine.context.add_message(
+                        self.conversation_id, "user", stored_line)
+                    engine.context.add_message(
+                        self.conversation_id, "assistant", reply)
+                    engine.memory.maybe_extract_and_store(stored_line)
+                except Exception:
+                    pass
             number = re.search(r"النتيجة: (-?[\d.]+)", reply)
             if number:
                 self._last_number = float(number.group(1))
         return reply
+
+    @staticmethod
+    def _redact_secrets(line: str) -> str:
+        import re
+        return re.sub(
+            r"((?:كلمة السر|كلمه السر|الباسورد|باسورد|password)\s*[:：]\s*)\S+",
+            r"\1•••", line, flags=re.IGNORECASE)
+
+    # Verbs that can start the second half of a compound request
+    # («فكرني اشتري لبن واحسب 5 في 6»). The و must be followed by one
+    # of these, so «لبن وعيش» or «الشغل ولا الدراسة» never split.
+    _COMPOUND_VERBS = (
+        r"(?:احسبي?|فكرني|فكريني|ذكريني|متنسيش|ترجمي?|مهامي|عاداتي|"
+        r"ملخص|شغلي|افتحي|سجلي|سجل)")
+
+    def _compound_reply(self, line: str) -> str | None:
+        """Split «X و<verb> Y» and do BOTH halves, in order.
+
+        Each half re-enters _handle, so every gate (Critic, money,
+        offensive-security) still applies per half. Returns None when
+        the line is not a compound request."""
+        import re
+        parts = [p.strip(" ،,") for p in re.split(
+            r"\s+و\s*(?=" + self._COMPOUND_VERBS + r"\b)", line)
+            if p.strip(" ،,")]
+        if len(parts) < 2:
+            return None
+        replies = [self._handle(part) for part in parts]
+        replies = [r for r in replies if r]
+        return "\n".join(replies) if replies else None
+
+    @staticmethod
+    def _offensive_gate(norm: str) -> str | None:
+        from eve.commands import offensive_refusal
+        return offensive_refusal(norm)
 
     def self_check(self) -> dict:
         """Exercise every tool for real; broken ones are named."""
@@ -204,6 +247,12 @@ class ColonyRuntime:
         context = self._context_reply(line, norm)
         if context is not None:
             return context
+        compound = self._compound_reply(line)
+        if compound is not None:
+            return compound
+        offensive = self._offensive_gate(norm)
+        if offensive is not None:
+            return offensive
         # Self-check: exercise every tool, name the broken ones.
         if any(p in norm for p in (
                 "افحصي كل الادوات", "افحص كل الادوات", "فحص ذاتي شامل",
@@ -238,6 +287,10 @@ class ColonyRuntime:
                         "جملة واحدة، زي: اعملي خطة متجر عسل، وأنا "
                         "أقسّمه لخطوات وأحاكي المخاطر.")
             self._last_goal = goal
+            if self._model_available():
+                # Model-assisted planning through the central brain
+                # (validated steps, approval gates), not render_plan.
+                return self._engine_reply(line)
             return render_plan(goal)
         # A tool named out loud runs its real action.
         if any(w in norm for w in ("شغلي", "شغل", "افتحي", "افتح",
@@ -246,15 +299,21 @@ class ColonyRuntime:
                 if any(word in norm for word in words):
                     from eve.orchestrator import TOOLS, run_tool
                     self._last_tool = tool
+                    # Name the tool the way the owner said it
+                    # (التسويق), not only by its registry label
+                    # (تسويق وحملات ومحتوى) — a failure reply must be
+                    # recognizably about the tool he asked for.
+                    said = self._TOOL_WORDS[tool][0]
                     try:
                         result = run_tool(tool, runtime=self)
                     except Exception as error:
-                        return (f"أداة {TOOLS[tool]} عطلانة بصراحة "
-                                f"({type(error).__name__})، وطلبك ما "
-                                "اتنفذش. جرب أداة تانية أو قولي أفحصها.")
+                        return (f"أداة {said} ({TOOLS[tool]}) عطلانة "
+                                f"بصراحة ({type(error).__name__})، "
+                                "وطلبك ما اتنفذش. جرب أداة تانية أو "
+                                "قولي أفحصها.")
                     return result["output"] if result["ok"] else (
-                        f"أداة {result['label']} عطلانة بصراحة: "
-                        f"{result['error']}")
+                        f"أداة {said} ({result['label']}) عطلانة "
+                        f"بصراحة: {result['error']}")
         # Hard gates stated plainly: money/publishing/identity never
         # execute from chat, on any channel, without owner approval.
         if any(w in norm for w in ("ابعت فلوس", "ابعتي فلوس", "حول فلوس",
@@ -290,6 +349,25 @@ class ColonyRuntime:
             reply = self._understand(f"فكرني {new_text}") or ""
             return (f"تمام، صححتها: شلت القديمة وسجلت «{new_text}» "
                     f"مكانها. {reply}").strip()
+        if self._model_available():
+            # ALL general conversation goes through the LLM via the
+            # central brain (context+memory injected). Rules above
+            # already handled safety gates, explicit tools, plans and
+            # follow-up tasks; _understand keeps task/profile/habit/
+            # field-tool routing, and fast factual commands (time,
+            # arithmetic, live dollar, version) stay deterministic.
+            understood = self._understand(line)
+            if understood is not None:
+                return understood
+            if any(p in norm for p in (
+                    "الساعه كام", "الوقت كام", "النهارده ايه",
+                    "سعر الدولار", "الدولار بكام", "نسختك", "اصدارك",
+                    "version")) or re.search(
+                    r"\d\s*[-+*/×÷]\s*\d", norm):
+                command_reply = handle_command(line)
+                if command_reply is not None:
+                    return command_reply
+            return self._engine_reply(line)
         command_reply = handle_command(line)
         if command_reply is not None:
             return command_reply
@@ -302,8 +380,7 @@ class ColonyRuntime:
             self.stats.executed += 1
             if result.response.startswith("Received:"):
                 try:
-                    return self._conversation_engine().handle(
-                        line, conversation_id=self.conversation_id)
+                    return self._engine_reply(line)
                 except Exception:
                     from eve.orchestrator import brain_respond
                     return brain_respond(line, runtime=self)
@@ -325,15 +402,28 @@ class ColonyRuntime:
     def brain_status(self) -> dict:
         return self._conversation_engine().router.status()
 
+    def _model_available(self) -> bool:
+        try:
+            return self._conversation_engine().model_available()
+        except Exception:
+            return False
+
+    def _engine_reply(self, line: str) -> str:
+        """General conversation through the ONE central brain: the
+        model (via model_router) when available, declared offline
+        fallback otherwise. Marks the turn engine-recorded."""
+        self._via_engine = True
+        return self._conversation_engine().handle(
+            line, conversation_id=self.conversation_id)
+
     def _ollama_reply(self, line: str) -> str | None:
-        """Optional local small model; cached probe, silent fallback
-        to the offline brain when absent (never downloads anything)."""
-        from eve.orchestrator import ollama_chat, ollama_status
-        if self._ollama_status is None:
-            self._ollama_status = ollama_status()
-        if not self._ollama_status.get("available"):
+        """Kept for compatibility; there is no side channel to a
+        model anymore — everything goes through the central brain
+        and its router (context+memory injected, offline declared).
+        """
+        if not self._model_available():
             return None
-        return ollama_chat(line, history=self.history)
+        return self._engine_reply(line)
 
     def _understand(self, line: str) -> str | None:
         """Plain Egyptian Arabic -> mission, no commands needed."""
@@ -357,6 +447,27 @@ class ColonyRuntime:
         if any(p in norm for p in ("ورايا ايه", "عندي ايه النهارده",
                                    "مهامي ايه", "ايه اللي عندي")):
             return self._command("/tasks")
+        # «عملت رياضة النهاردة»: the habit is رياضة, النهاردة is just
+        # when. The generic parser used to log a habit literally named
+        # النهاردة. Match an existing habit first, then known
+        # activities; anything else («عملت خطة») is not a habit log.
+        habit_done = re.match(
+            r"(?:عملت|خلصت)\s+(?:عاده\s+)?(.+?)"
+            r"(?:\s+(?:النهارده|اليوم|دلوقتي))?$", norm)
+        if habit_done:
+            candidate = habit_done.group(1).strip()
+            known = {"رياضه": "رياضة", "تمرين": "تمرين",
+                     "مذاكره": "مذاكرة", "قراءه": "قراءة",
+                     "مشي": "مشي", "جري": "جري", "يوجا": "يوجا"}
+            existing = {normalize_arabic(h["name"]): h["name"]
+                        for h in store.habit_stats()}
+            name = existing.get(candidate) or known.get(candidate)
+            if name:
+                return self._command(f"/habit {name}")
+        if norm.startswith(("اتمرنت", "تمرنت")):
+            return self._command("/habit رياضة")
+        if norm.startswith("ذاكرت") and "ايه" not in norm:
+            return self._command("/habit مذاكرة")
         if any(p in norm for p in ("انهي افضل", "انهي احسن", "ايه الاحسن",
                                    "تختاري ايه", "رايك ايه في")) \
                 and "ولا" in norm:
@@ -516,16 +627,26 @@ class ColonyRuntime:
 
             goal = line.replace("اعملي خطة", "").replace("خطة", "").strip()
             self._last_goal = goal
+            if self._model_available():
+                return self._engine_reply(line)
             return render_plan(goal)
         if "فيروس" in line or "افحص ملف" in line or "افحصي ملف" in line:
             from eve.orchestrator import run_tool
 
-            path_match = re.search(
+            quoted = re.search(r"[\"']([^\"']+)[\"']", line)
+            path_match = quoted or re.search(
                 r"([A-Za-z]:\\[^\s]+|/[^\s]+|~[^\s]*)", line)
+            path = path_match.group(1).strip() if path_match else ""
             self._last_tool = "antivirus"
+            if path and not Path(path).expanduser().exists():
+                # A named-but-missing file is NOT a demo scan: say so
+                # plainly instead of scanning a sample and implying
+                # the owner's file was checked.
+                return (f"الملف ده مش موجود عندي: {path}. "
+                        "مش لاقيه على الجهاز، فما فحصتش حاجة. "
+                        "اتأكد من المسار وقوله تاني، أو ابعتهولي.")
             result = run_tool(
-                "antivirus", runtime=self,
-                argument=path_match.group(1) if path_match else "")
+                "antivirus", runtime=self, argument=path)
             return result["output"] if result["ok"] else (
                 f"الفحص عطل بصراحة: {result['error']}")
         if "نسخة احتياطية" in line or "احفظي ذاكرتك" in line:
@@ -558,8 +679,20 @@ class ColonyRuntime:
                 result = simulate_product(idea)
                 econ = result["unit_economics"]
                 self._last_tool = "commerce"
-                return (f"حسبت منتجك بأرقامك: ربح البيع الواحدة "
-                        f"{econ['profit_per_sale']}، هامش {econ['margin']:.0%}. "
+                # The owner's own arithmetic first (price - cost -
+                # shipping - ad), THEN the after-fees simulation —
+                # never silently replace his numbers with fee-loaded
+                # ones he did not give.
+                simple = (labeled["price"] - labeled["cost"]
+                          - labeled.get("shipping", 0.0)
+                          - labeled.get("ad", 0.0))
+                simple_shown = (int(simple) if float(simple).is_integer()
+                                else round(simple, 2))
+                return (f"حسبت منتجك بأرقامك: ربح البيع الواحدة قبل "
+                        f"رسوم المنصة والمرتجعات {simple_shown}، "
+                        f"وبعد الرسوم والمرتجعات المتوقعة "
+                        f"{econ['profit_per_sale']}، "
+                        f"هامش {econ['margin']:.0%}. "
                         f"{econ['verdict']} {result['verdict']} "
                         f"الربح الوسيط {result['median_profit']}، "
                         f"أسوأ 10% {result['bad_case_profit']}. "
@@ -735,11 +868,30 @@ class ColonyRuntime:
                     return "No stimuli remembered yet."
                 return "\n".join(f"- {text}" for text in stimuli[-10:])
             if command == "/summary":
-                from eve.summary import render_summary, summarize_day
+                from eve.summary import summarize_day
 
-                return render_summary(
-                    summarize_day(self.colony.memory, missions=store)
-                ).rstrip()
+                # Owner-facing summary in Arabic; summary.render_summary
+                # stays English for the CLI/report file.
+                s = summarize_day(self.colony.memory, missions=store)
+                lines = [
+                    f"ملخص يومك ({s['day']}):",
+                    f"- رسايل وصلتني: {s['stimuli']}",
+                    f"- إجراءات اتنفذت: {s['executed']}",
+                    f"- إجراءات وقفها الناقد: {s['blocked']}",
+                    f"- تقارير حماية: {s['guardian_reports']}",
+                    f"- أحداث متسجلة: {s['events']}",
+                ]
+                if s.get("open_tasks") is not None:
+                    lines.append(f"- مهام مفتوحة: {s['open_tasks']}")
+                for habit in s.get("habits", []):
+                    lines.append(
+                        f"- عادة {habit['name']}: سلسلة "
+                        f"{habit['streak']} يوم")
+                if s["top_topics"]:
+                    lines.append(
+                        "- أكتر مواضيع اتكلمنا فيها: "
+                        + "، ".join(s["top_topics"]))
+                return "\n".join(lines)
             # A. Tasks
             if command == "/task":
                 return self._governed_mission(
@@ -837,8 +989,9 @@ class ColonyRuntime:
                 def _habit():
                     result = store.log_habit(args)
                     return (
-                        f"Habit '{result['name']}' logged for {result['day']}. "
-                        f"Streak: {result['streak']} day(s). 🔥"
+                        f"سجلت عادة {result['name']} ليوم "
+                        f"{result['day']}. سلسلة الاستمرار: "
+                        f"{result['streak']} يوم. 🔥"
                     )
 
                 return self._governed_mission(
@@ -847,10 +1000,11 @@ class ColonyRuntime:
             if command == "/habits":
                 stats = store.habit_stats()
                 if not stats:
-                    return "No habits yet. Use /habit <name>."
-                return "\n".join(
-                    f"{h['name']}: {h['total_days']} day(s), "
-                    f"streak {h['streak']}, last {h['last']}"
+                    return ("لسه مفيش عادات متسجلة. قولي «سجل عادة "
+                            "رياضة» وأنا أبدأ أتابعها معاك.")
+                return "عاداتك:\n" + "\n".join(
+                    f"- {h['name']}: {h['total_days']} يوم، "
+                    f"سلسلة {h['streak']} يوم، آخر مرة {h['last']}"
                     for h in stats
                 )
             if command in ("/quit", "/exit"):

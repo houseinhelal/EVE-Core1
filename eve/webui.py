@@ -139,7 +139,24 @@ def make_handler(runtime: Runtime):
                 self._send(page.encode(), "text/html; charset=utf-8")
 
         def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", 0))
+            # Localhost CSRF defense: only our own page may POST.
+            origin = self.headers.get("Origin", "")
+            host = self.headers.get("Host", "")
+            if origin and not origin.startswith(
+                    ("http://127.0.0.1", "http://localhost")):
+                self._json({"reply": "طلب مرفوض."}, 403)
+                return
+            if host and not host.startswith(("127.0.0.1", "localhost")):
+                self._json({"reply": "طلب مرفوض."}, 403)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                self._json({"reply": "طلب مش مفهوم."}, 400)
+                return
+            if length < 0 or length > 65536:
+                self._json({"reply": "الطلب كبير زيادة."}, 413)
+                return
             try:
                 data = json.loads(self.rfile.read(length) or b"{}")
             except (ValueError, UnicodeDecodeError):

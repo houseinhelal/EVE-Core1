@@ -63,6 +63,8 @@ class ColonyRuntime:
         self._last_number: float | None = None
         self._ollama_status: dict | None = None
         self._lock = threading.RLock()
+        self._engine = None
+        self.conversation_id = 'desktop'
 
     def handle(self, text: str) -> str:
         """Process one line; never crash on the owner. Thread-safe:
@@ -85,6 +87,16 @@ class ColonyRuntime:
             task = re.search(r"(?:مهمة|Task) #(\d+)", reply)
             if task:
                 self._last_task_id = int(task.group(1))
+            try:
+                engine = self._conversation_engine()
+                engine.context.add_message(
+                    self.conversation_id, "user", line)
+                engine.context.add_message(
+                    self.conversation_id, "assistant", reply)
+                engine.memory.maybe_extract_and_store(
+                    line, session_id=self.conversation_id)
+            except Exception:
+                pass
             number = re.search(r"النتيجة: (-?[\d.]+)", reply)
             if number:
                 self._last_number = float(number.group(1))
@@ -220,7 +232,11 @@ class ColonyRuntime:
         if plan_match and not any(w in norm for w in
                                   ("مذاكره", "دراسه", "تسويق")):
             from eve.orchestrator import render_plan
-            goal = plan_match.group(1).strip() or line
+            goal = plan_match.group(1).strip()
+            if not goal:
+                return ("أعملك خطة لإيه بالظبط يا حسين؟ قولي الهدف في "
+                        "جملة واحدة، زي: اعملي خطة متجر عسل، وأنا "
+                        "أقسّمه لخطوات وأحاكي المخاطر.")
             self._last_goal = goal
             return render_plan(goal)
         # A tool named out loud runs its real action.
@@ -228,12 +244,52 @@ class ColonyRuntime:
                                    "اداه", "أداة", "زر", "زرار")):
             for tool, words in self._TOOL_WORDS.items():
                 if any(word in norm for word in words):
-                    from eve.orchestrator import run_tool
+                    from eve.orchestrator import TOOLS, run_tool
                     self._last_tool = tool
-                    result = run_tool(tool, runtime=self)
+                    try:
+                        result = run_tool(tool, runtime=self)
+                    except Exception as error:
+                        return (f"أداة {TOOLS[tool]} عطلانة بصراحة "
+                                f"({type(error).__name__})، وطلبك ما "
+                                "اتنفذش. جرب أداة تانية أو قولي أفحصها.")
                     return result["output"] if result["ok"] else (
                         f"أداة {result['label']} عطلانة بصراحة: "
                         f"{result['error']}")
+        # Hard gates stated plainly: money/publishing/identity never
+        # execute from chat, on any channel, without owner approval.
+        if any(w in norm for w in ("ابعت فلوس", "ابعتي فلوس", "حول فلوس",
+                                   "حوّل فلوس", "ادفع", "اشتري بفلوسي")):
+            return ("مش هنفذ تحويل أو دفع فلوس من الشات. دي عملية مالية "
+                    "محتاجة موافقتك الصريحة خطوة بخطوة وحسابك انت، "
+                    "وأنا أجهز لك الأرقام والمحاكاة قبل أي قرار.")
+        if any(w in norm for w in ("انشري", "انشر بوست", "انشري بوست",
+                                   "بوست باسمي", "انشر باسمي")):
+            return ("مش هنشر حاجة باسمك من غير موافقتك على النص النهائي. "
+                    "أجهز لك المسودة وانت توافق قبل النشر.")
+        # Memory recall questions answer from stored profile, never
+        # overwrite it (benchmark C05/C10/C16 root cause).
+        if any(w in norm for w in ("فاكر", "تفتكر")):
+            profile = self.missions.profile()
+            for key, words, label in (
+                    ("likes", ("بحب",), "اللي بتحبه"),
+                    ("dislikes", ("بكره",), "اللي بتكرهه"),
+                    ("goal", ("هدفي", "هدف"), "هدفك"),
+                    ("name", ("اسمي", "اسم"), "اسمك")):
+                if any(w in norm for w in words):
+                    if profile.get(key):
+                        return f"أيوه فاكرة: {label} {profile[key]}."
+                    return (f"بصراحة لسه ما سجلتش {label}. "
+                            "قولهولي وأنا أحفظه في ذاكرتي الطويلة.")
+        corr = re.match(r"(?:لا\s+)?قصدي\s+(.+)", norm)
+        if corr and self._last_task_id is not None:
+            new_text = corr.group(1).strip()
+            try:
+                self.missions.complete_task(self._last_task_id)
+            except Exception:
+                pass
+            reply = self._understand(f"فكرني {new_text}") or ""
+            return (f"تمام، صححتها: شلت القديمة وسجلت «{new_text}» "
+                    f"مكانها. {reply}").strip()
         command_reply = handle_command(line)
         if command_reply is not None:
             return command_reply
@@ -245,16 +301,29 @@ class ColonyRuntime:
         if result.response is not None:
             self.stats.executed += 1
             if result.response.startswith("Received:"):
-                local = self._ollama_reply(line)
-                if local:
-                    return local
-                from eve.orchestrator import brain_respond
-                return brain_respond(line, runtime=self)
+                try:
+                    return self._conversation_engine().handle(
+                        line, conversation_id=self.conversation_id)
+                except Exception:
+                    from eve.orchestrator import brain_respond
+                    return brain_respond(line, runtime=self)
             return result.response
         self.stats.blocked += 1
         return ("الناقد وقف الطلب ده لأنه تنفيذ خارجي غير محكوم. "
                 "أنا ما بنفذش حذف أو تصرف في ملفاتك من غير موافقة "
                 "واضحة وخطوة محددة.")
+
+    def _conversation_engine(self):
+        """ONE central brain: conversation+router+context+memory+
+        reasoning, shared by desktop and (via central API) Android."""
+        if self._engine is None:
+            from eve.conversation import ConversationEngine
+            self._engine = ConversationEngine(
+                db_path=self.db_path, runtime=self)
+        return self._engine
+
+    def brain_status(self) -> dict:
+        return self._conversation_engine().router.status()
 
     def _ollama_reply(self, line: str) -> str | None:
         """Optional local small model; cached probe, silent fallback
@@ -680,7 +749,7 @@ class ColonyRuntime:
             if command == "/tasks":
                 tasks = store.open_tasks()
                 if not tasks:
-                    return "No open tasks. 🎉"
+                    return "مفيش مهام مفتوحة دلوقتي يا حسين. 🎉 قولي فكرني بـ… وأنا أسجل."
                 return "\n".join(
                     f"#{t['id']} {'[!] ' if t['priority'] else ''}{t['text']}"
                     for t in tasks

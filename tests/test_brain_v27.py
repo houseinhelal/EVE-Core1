@@ -221,16 +221,14 @@ class OllamaTests(unittest.TestCase):
         rt = ColonyRuntime(":memory:")
         try:
             with mock.patch.dict(os.environ, {"EVE_OLLAMA": "0"}):
-                self.assertIn("سمعتك يا حسين", rt.handle("كلام مش مفهوم خالص"))
-            with mock.patch("eve.orchestrator.ollama_status",
-                            return_value={"available": True,
-                                          "model": "llama3.2:3b",
-                                          "reason": ""}), \
-                    mock.patch("eve.orchestrator.ollama_chat",
-                               return_value="رد النموذج المحلي"):
-                rt._ollama_status = None
+                self.assertIn("سمعتك", rt.handle("كلام مش مفهوم خالص"))
+            # Central brain: ordinary chat goes through
+            # ConversationEngine (model router inside it).
+            with mock.patch(
+                    "eve.conversation.ConversationEngine.handle",
+                    return_value="رد العقل المركزي"):
                 self.assertEqual(rt.handle("سؤال غامض جدًا"),
-                                 "رد النموذج المحلي")
+                                 "رد العقل المركزي")
         finally:
             rt.close()
 

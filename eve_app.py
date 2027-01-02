@@ -64,6 +64,32 @@ def main() -> None:
     from eve.webui import launch_webui
 
     server = launch_webui(db_path=str(db_path()), port=0, open_browser=False)
+    # ONE central brain for Android too: same runtime/DB, pairing-code
+    # auth, chat scope only. LAN only when owner opts in explicitly
+    # (EVE_CENTRAL_LAN=1); pairing code written next to the memory.
+    central = None
+    try:
+        import threading
+
+        from eve.central_api import make_server
+        from eve.runtime import ColonyRuntime
+        lan = os.environ.get("EVE_CENTRAL_LAN") == "1"
+        phone_runtime = ColonyRuntime(db_path=str(db_path()))
+        phone_runtime.conversation_id = "android"
+        central = make_server(
+            chat_handler=phone_runtime,
+            host="0.0.0.0" if lan else "127.0.0.1",
+            port=8767, allow_lan=lan,
+            db_path=str(data_dir() / "eve-central.db"))
+        threading.Thread(target=central.serve_forever, daemon=True).start()
+        code = central.brain.create_pairing_code()
+        (data_dir() / "pairing-code.txt").write_text(
+            f"EVE central brain port 8767\n"
+            f"LAN enabled: {lan} (set EVE_CENTRAL_LAN=1 to pair phone)\n"
+            f"Pairing code (5 minutes, single use): {code}\n",
+            encoding="utf-8")
+    except Exception as error:
+        _log(f"central API unavailable ({error!r})")
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     try:
@@ -84,6 +110,8 @@ def main() -> None:
         except KeyboardInterrupt:
             pass
     finally:
+        if central is not None:
+            central.shutdown()
         server.shutdown()
 
 

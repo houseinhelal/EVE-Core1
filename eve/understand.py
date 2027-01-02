@@ -79,6 +79,9 @@ def parse_intent(text: str) -> Intent | None:
     for phrase, kind in TAUGHT.items():
         if phrase and phrase in line:
             return Intent(kind, line.replace(phrase, "", 1).strip(" :،.-"))
+    if ("فاكر" in line or "تفتكر" in line) and any(
+            w in line for w in ("بحب", "بكره", "هدفي", "اسمي")):
+        return Intent("recall", line)
     for pattern, key in _PROFILE_PATTERNS:
         match = re.search(pattern, line)
         if match:

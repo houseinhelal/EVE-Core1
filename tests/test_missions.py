@@ -75,7 +75,8 @@ class GovernedMissionTests(unittest.TestCase):
         with ColonyRuntime(db_path=":memory:") as runtime:
             self.assertIn("Task #1", runtime.handle("/task ship it"))
             self.assertIn("ship it", runtime.handle("/tasks"))
-            self.assertIn("Streak: 1", runtime.handle("/habit coding"))
+            self.assertIn("سلسلة الاستمرار: 1",
+                          runtime.handle("/habit coding"))
             executed = [
                 e for e in runtime.colony.log
                 if e.type.value == "action.executed"

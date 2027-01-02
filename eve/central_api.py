@@ -57,6 +57,7 @@ import hmac
 import inspect
 import ipaddress
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -74,6 +75,11 @@ DEFAULT_PORT = 8767
 MAX_BODY_BYTES = 64 * 1024
 MAX_MESSAGE_CHARS = 8_000
 MAX_SYNC_MESSAGES = 50
+MAX_REPLY_CHARS = 20_000
+# A claimed-but-never-completed message (desktop crashed mid-turn)
+# may be reclaimed after this long; before that a retry gets 409
+# in-progress instead of executing twice.
+PENDING_STALE_SECONDS = 600
 PAIRING_TTL_SECONDS = 300
 TIMESTAMP_WINDOW_SECONDS = 300
 CHAT_SCOPE = "chat"
@@ -105,6 +111,7 @@ CREATE TABLE IF NOT EXISTS central_messages (
     client_msg_id   TEXT NOT NULL,
     message         TEXT NOT NULL,
     reply           TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'done',
     created_at      REAL NOT NULL,
     PRIMARY KEY (device_id, client_msg_id)
 );
@@ -129,6 +136,14 @@ def _clean_text(value: object, *, max_chars: int) -> str | None:
     return cleaned
 
 
+def _redact_secrets(message: str) -> str:
+    """What gets stored for dedupe/history: a password the owner asks
+    EVE to measure is executed on, never persisted at rest."""
+    return re.sub(
+        r"((?:كلمة السر|كلمه السر|الباسورد|باسورد|password)\s*[:：]\s*)\S+",
+        r"\1•••", message, flags=re.IGNORECASE)
+
+
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str) -> None:
         super().__init__(message)
@@ -150,6 +165,12 @@ class CentralStore:
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=5000")
             self._conn.executescript(_SCHEMA)
+            columns = {row[1] for row in self._conn.execute(
+                "PRAGMA table_info(central_messages)")}
+            if "status" not in columns:
+                self._conn.execute(
+                    "ALTER TABLE central_messages ADD COLUMN status "
+                    "TEXT NOT NULL DEFAULT 'done'")
             self._conn.commit()
 
     def close(self) -> None:
@@ -225,15 +246,19 @@ class CentralStore:
             return None
         with self._lock:
             row = self._conn.execute(
-                "SELECT device_id, name, scopes, revoked "
+                "SELECT device_id, name, scopes, revoked, last_seen "
                 "FROM central_devices WHERE token_hash = ?",
                 (_sha256(token),)).fetchone()
             if row is None or row["revoked"]:
                 return None
-            self._conn.execute(
-                "UPDATE central_devices SET last_seen = ? WHERE device_id = ?",
-                (time.time(), row["device_id"]))
-            self._conn.commit()
+            now = time.time()
+            if not row["last_seen"] or now - row["last_seen"] > 60:
+                # Throttled: a write+commit on every request is lock
+                # contention the phone feels as latency.
+                self._conn.execute(
+                    "UPDATE central_devices SET last_seen = ? "
+                    "WHERE device_id = ?", (now, row["device_id"]))
+                self._conn.commit()
             return {"device_id": row["device_id"], "name": row["name"],
                     "scopes": [s for s in row["scopes"].split(",") if s]}
 
@@ -256,11 +281,64 @@ class CentralStore:
     def get_message(self, device_id: str, client_msg_id: str) -> dict | None:
         with self._lock:
             row = self._conn.execute(
-                "SELECT conversation_id, message, reply, created_at "
+                "SELECT conversation_id, message, reply, status, created_at "
                 "FROM central_messages "
                 "WHERE device_id = ? AND client_msg_id = ?",
                 (device_id, client_msg_id)).fetchone()
             return dict(row) if row else None
+
+    def claim_message(self, device_id: str, conversation_id: str,
+                      client_msg_id: str, message: str,
+                      now: float | None = None) -> tuple[bool, dict | None]:
+        """Atomically claim a client_msg_id BEFORE executing it.
+
+        Returns (True, None) for the claimer — the only caller allowed
+        to run the brain — or (False, existing_row) for a duplicate.
+        The INSERT is the lock, so this holds across CentralBrain
+        instances/processes sharing one DB file, not just threads in
+        one process. A pending claim older than PENDING_STALE_SECONDS
+        (crashed mid-turn) is reclaimed atomically."""
+        now = time.time() if now is None else now
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "INSERT INTO central_messages (device_id, "
+                    "conversation_id, client_msg_id, message, reply, "
+                    "status, created_at) VALUES (?, ?, ?, ?, '', "
+                    "'pending', ?)",
+                    (device_id, conversation_id, client_msg_id, message,
+                     now))
+                self._conn.commit()
+                return True, None
+            except sqlite3.IntegrityError:
+                self._conn.rollback()
+            existing = self.get_message(device_id, client_msg_id)
+            if (existing is not None
+                    and existing["status"] == "pending"
+                    and existing["message"] == message
+                    and existing["conversation_id"] == conversation_id
+                    and now - existing["created_at"]
+                    > PENDING_STALE_SECONDS):
+                cursor = self._conn.execute(
+                    "UPDATE central_messages SET created_at = ? "
+                    "WHERE device_id = ? AND client_msg_id = ? "
+                    "AND status = 'pending' AND created_at = ?",
+                    (now, device_id, client_msg_id,
+                     existing["created_at"]))
+                self._conn.commit()
+                if cursor.rowcount == 1:
+                    return True, None
+                existing = self.get_message(device_id, client_msg_id)
+            return False, existing
+
+    def complete_message(self, device_id: str, client_msg_id: str,
+                         reply: str, status: str = "done") -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE central_messages SET reply = ?, status = ? "
+                "WHERE device_id = ? AND client_msg_id = ?",
+                (reply, status, device_id, client_msg_id))
+            self._conn.commit()
 
     def save_message(self, device_id: str, conversation_id: str,
                      client_msg_id: str, message: str, reply: str) -> None:
@@ -282,6 +360,7 @@ class CentralStore:
                 "SELECT client_msg_id, message, reply, created_at "
                 "FROM central_messages "
                 "WHERE device_id = ? AND conversation_id = ? "
+                "AND status != 'pending' "
                 "ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (device_id, conversation_id, limit)).fetchall()
             return [dict(row) for row in reversed(rows)]
@@ -298,6 +377,14 @@ class _RateLimiter:
     def allow(self, key: str) -> tuple[bool, int]:
         now = time.monotonic()
         with self._lock:
+            if len(self._hits) > 1000:
+                # Bound memory: drop keys with no hit in the window
+                # (a LAN scanner rotating IPs must not grow this dict
+                # forever).
+                stale = [k for k, v in self._hits.items()
+                         if not v or v[-1] <= now - 60]
+                for k in stale:
+                    del self._hits[k]
             hits = self._hits[key]
             while hits and hits[0] <= now - 60:
                 hits.popleft()
@@ -419,26 +506,54 @@ class CentralBrain:
 
     def chat_one(self, device: dict, item: object) -> dict:
         """Idempotent single message: a known client_msg_id returns the
-        stored reply and never re-runs the brain."""
+        stored reply and never re-runs the brain.
+
+        Claim-first: the id is inserted as 'pending' before execution,
+        so a concurrent retry — even through another CentralBrain
+        instance on the same DB file — cannot execute twice; it gets
+        409 message_in_progress and retries later. If the brain raises,
+        the failure reply is stored under the same id (status
+        'failed'): a retry returns that same failure instead of
+        re-running a turn that may have half-executed; the phone uses
+        a NEW id for a deliberate retry."""
         conversation_id, client_msg_id, message = self._validate_item(item)
+        stored_message = _redact_secrets(message)
         with self._execute_lock:
-            existing = self.store.get_message(device["device_id"],
-                                              client_msg_id)
-            if existing is not None:
-                if existing["message"] != message or \
+            claimed, existing = self.store.claim_message(
+                device["device_id"], conversation_id, client_msg_id,
+                stored_message)
+            if not claimed:
+                if existing is None or \
+                        existing["message"] != stored_message or \
                         existing["conversation_id"] != conversation_id:
                     raise ApiError(
                         409, "idempotency_conflict",
                         "معرّف الرسالة ده اتستخدم قبل كده برسالة مختلفة.")
+                if existing["status"] == "pending":
+                    raise ApiError(
+                        409, "message_in_progress",
+                        "الرسالة دي لسه بتتنفذ، استنى وحاول تاني "
+                        "بنفس المعرّف.")
                 return {"client_msg_id": client_msg_id,
                         "conversation_id": conversation_id,
-                        "reply": existing["reply"], "duplicate": True}
-            reply = self._chat(conversation_id, message)
-            self.store.save_message(device["device_id"], conversation_id,
-                                    client_msg_id, message, reply)
+                        "reply": existing["reply"], "duplicate": True,
+                        "failed": existing["status"] == "failed"}
+            try:
+                reply = self._chat(conversation_id, message)
+                status = "done"
+            except Exception:
+                reply = ("حصل عطل وأنا بنفذ رسالتك، ومش هعيد تنفيذها "
+                         "تلقائيًا عشان ما تتكررش. ابعتها تاني "
+                         "كرسالة جديدة لو عايز أحاول من الأول.")
+                status = "failed"
+            if len(reply) > MAX_REPLY_CHARS:
+                reply = reply[:MAX_REPLY_CHARS] + "\n…(الرد اتقص لطوله)"
+            self.store.complete_message(device["device_id"],
+                                        client_msg_id, reply, status)
             return {"client_msg_id": client_msg_id,
                     "conversation_id": conversation_id,
-                    "reply": reply, "duplicate": False}
+                    "reply": reply, "duplicate": False,
+                    "failed": status == "failed"}
 
     def sync(self, device: dict, items: object) -> dict:
         if not isinstance(items, list) or not items:
@@ -450,10 +565,22 @@ class CentralBrain:
         for item in items:  # in order: the brain sees them as queued
             try:
                 result = self.chat_one(device, item)
-                result["ok"] = True
+                # A stored brain failure is reported, not counted as
+                # synced; the reply rides along so the phone can show
+                # it and drop the item instead of retrying forever.
+                result["ok"] = not result.get("failed")
+                if result.get("failed"):
+                    result["error"] = "brain_failed"
             except ApiError as error:
                 result = {"ok": False, "error": error.code,
                           "message": error.message,
+                          "client_msg_id": item.get("client_msg_id")
+                          if isinstance(item, dict) else None}
+            except Exception:
+                # One poisoned item must not lose the rest of the
+                # queue or hide which items already landed.
+                result = {"ok": False, "error": "internal",
+                          "message": "عطل داخلي في EVE.",
                           "client_msg_id": item.get("client_msg_id")
                           if isinstance(item, dict) else None}
             results.append(result)
@@ -577,6 +704,10 @@ def make_server(chat_handler=None, *, host: str = "127.0.0.1",
             try:
                 sent_at = float(raw)
             except ValueError:
+                raise ApiError(400, "invalid_timestamp", "وقت الطلب غلط.")
+            if not math.isfinite(sent_at):
+                # float('nan') compares False against every window
+                # check — it must not slip through as "fresh".
                 raise ApiError(400, "invalid_timestamp", "وقت الطلب غلط.")
             if abs(time.time() - sent_at) > TIMESTAMP_WINDOW_SECONDS:
                 raise ApiError(400, "stale_request",

@@ -7,11 +7,14 @@ result verified (ok + non-empty output) — unexecuted steps are never
 reported done, and a plan with an approval gate stops there until the
 owner approves.
 
-Decomposition: model-assisted via ModelRouter when a local model is
-really available (its JSON is validated against the real tool
-registry); otherwise deterministic decomposition via
-``orchestrator.plan_steps`` — declared in the plan's ``source`` field,
-never dressed up as model reasoning.
+Decomposition, tool selection and replanning are model-assisted via
+ModelRouter when a local model is really available (its JSON is
+validated against the real tool registry, bounded, and approval gates
+are re-imposed deterministically — the model can never waive one);
+otherwise deterministic decomposition via ``orchestrator.plan_steps``
+and keyword tool selection — declared in the plan's ``source`` field,
+never dressed up as model reasoning. Verification stays deterministic:
+a step is done only on a real ok, non-empty executor result.
 """
 
 from __future__ import annotations
@@ -115,8 +118,109 @@ class ReasoningEngine:
         if steps is None:
             steps = self._deterministic_steps(goal)
             source = "deterministic-offline"
-        return TaskPlan(goal=goal, steps=steps[:self.max_steps],
-                        source=source)
+        steps = steps[:self.max_steps]
+        # Safety is not the model's to waive: a sensitive goal always
+        # carries an explicit approval gate, whoever wrote the plan.
+        if is_sensitive(goal) and not any(s.needs_approval
+                                          for s in steps):
+            steps.append(Step(
+                id=len(steps) + 1,
+                action="موافقتك الصريحة قبل أي فلوس أو نشر أو حذف",
+                tool="actions", depends_on=[len(steps)] if steps else [],
+                needs_approval=True))
+        return TaskPlan(goal=goal, steps=steps, source=source)
+
+    # -- model-assisted tool selection -------------------------------------
+    def _model_available(self) -> bool:
+        if self.router is None:
+            return False
+        try:
+            return self.router.status().get("mode") == "model"
+        except Exception:
+            return False
+
+    def select_tools(self, text: str, fallback=(),
+                     limit: int = 2) -> dict:
+        """{tools, source: 'model'|'keyword-offline'}.
+
+        The model picks from the real registry only; unknown tools,
+        duplicates and over-limit picks are dropped/rejected, and an
+        explicit empty pick is respected (pure conversation). Any
+        failure falls back to the caller's keyword selection, labeled.
+        """
+        limit = max(0, min(int(limit), 4))
+        fallback = [t for t in dict.fromkeys(fallback)
+                    if t in known_tools()][:limit]
+        if not self._model_available() or limit == 0:
+            return {"tools": fallback, "source": "keyword-offline"}
+        prompt = (
+            "اختار الأدوات المناسبة لطلب حسين، JSON فقط من غير شرح: "
+            '["marketing"] أو [] لو ده كلام عام مش محتاج أداة. '
+            f"بحد أقصى {limit} أداة من دول بس: "
+            f"{', '.join(sorted(known_tools()))}. الطلب: {text}")
+        try:
+            result = self.router.chat(
+                [{"role": "user", "content": prompt}], task="plan")
+        except Exception:
+            return {"tools": fallback, "source": "keyword-offline"}
+        if result.get("mode") != "model" or not result.get("ok"):
+            return {"tools": fallback, "source": "keyword-offline"}
+        raw_text = result.get("text", "")
+        start, end = raw_text.find("["), raw_text.rfind("]")
+        if start < 0 or end < start:
+            return {"tools": fallback, "source": "keyword-offline"}
+        try:
+            raw = json.loads(raw_text[start:end + 1])
+        except (ValueError, TypeError):
+            return {"tools": fallback, "source": "keyword-offline"}
+        if not isinstance(raw, list) or not all(
+                isinstance(t, str) for t in raw):
+            return {"tools": fallback, "source": "keyword-offline"}
+        tools = [t for t in dict.fromkeys(raw)
+                 if t in known_tools()][:limit]
+        if raw and not tools:
+            # Model named only tools that do not exist: don't guess.
+            return {"tools": fallback, "source": "keyword-offline"}
+        return {"tools": tools, "source": "model"}
+
+    def _model_replacement(self, step: Step, goal: str) -> Step | None:
+        """One bounded model-proposed replacement for a failed step,
+        validated like a plan step; None -> deterministic replacement."""
+        if not self._model_available():
+            return None
+        prompt = (
+            "خطوة فشلت. اقترح خطوة بديلة واحدة آمنة أصغر، JSON فقط: "
+            '{"action": "...", "tool": "missions", '
+            '"needs_approval": false} '
+            f"الأدوات: {', '.join(sorted(known_tools()))}. "
+            "فلوس/نشر/حذف/حسابات needs_approval=true. "
+            f"الهدف: {goal}. الخطوة الفاشلة: {step.action}. "
+            f"سبب الفشل: {step.error}")
+        try:
+            result = self.router.chat(
+                [{"role": "user", "content": prompt}], task="plan")
+        except Exception:
+            return None
+        if result.get("mode") != "model" or not result.get("ok"):
+            return None
+        raw_text = result.get("text", "")
+        start, end = raw_text.find("{"), raw_text.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        try:
+            raw = json.loads(raw_text[start:end + 1])
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        action = str(raw.get("action") or "").strip()
+        tool = str(raw.get("tool") or "").strip()
+        if not action or tool not in known_tools():
+            return None
+        return Step(id=step.id, action=action, tool=tool,
+                    depends_on=list(step.depends_on),
+                    needs_approval=bool(raw.get("needs_approval"))
+                    or is_sensitive(action))
 
     def _model_steps(self, goal: str) -> list[Step] | None:
         if self.router is None:
@@ -296,7 +400,8 @@ class ReasoningEngine:
             if plan.replans < self.max_replans:
                 plan.replans += 1
                 self._transition(plan, "replan")
-                replacement = Step(
+                replacement = self._model_replacement(step, plan.goal) \
+                    or Step(
                     id=step.id,
                     action=(f"بديل آمن بعد فشل «{step.action}»: كسّرها "
                             "لخطوة أصغر وسجلها مهمة وارجع لحسين بالسبب"),

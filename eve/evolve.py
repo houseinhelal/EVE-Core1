@@ -99,3 +99,16 @@ def daily_self_report(root: str = ".", live: bool = True) -> str:
             f"- بيتكوين: {coin['usd']} دولار ({coin['source']})"
             if "usd" in coin else f"- بيتكوين: {coin['error']}")
     return "\n".join(lines)
+
+
+# Governed self-development pipeline (eve/self_dev.py): EVE audits
+# herself and prepares proposals here, but applying any change needs
+# a passed sandbox test run plus the owner's approval of the exact
+# content digest, then apply-with-backup and rollback. Re-exported so
+# callers have one self-development entry point.
+from eve.self_dev import (  # noqa: E402,F401
+    Proposal,
+    SelfDevError,
+    SelfDevPipeline,
+    audit_and_prepare,
+)

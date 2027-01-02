@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from eve import __version__
+from eve.model_setup import ModelSetup
 from eve.orchestrator import TOOLS, ollama_status, run_tool, self_check
 from eve.runtime import ColonyRuntime as Runtime
 
@@ -56,7 +57,9 @@ justify-content:center;font-weight:800;font-size:24px;box-shadow:0 0 60px #e0a45
 </style></head><body>
 <aside><div class="logo"><div class="orb">EVE</div><div><h1>EVE</h1>
 <div class="sub">مساعد حسين • صاحية دايمًا<br><span id="version">نسخة __EVE_VERSION__</span></div></div></div>
-<h2>أدواتي — كل زرار بيشغل أداته بجد</h2><button class="tool" id="selfcheck" style="border-color:#e0a458;font-weight:700">✅ افحصي كل الأدوات</button><div id="tools"></div>
+<h2>أدواتي — كل زرار بيشغل أداته بجد</h2><button class="tool" id="selfcheck" style="border-color:#e0a458;font-weight:700">✅ افحصي كل الأدوات</button>
+<button class="tool" id="modelsetup" style="border-color:#e0a458">🧠 ثبتي النموذج المحلي (حوالي ٣ جيجا)</button>
+<div class="sub" id="modelsetup-status" style="line-height:1.7"></div><div id="tools"></div>
 <h2>مبادئي</h2><div class="sub" style="line-height:2">محاكاة قبل الكلام<br>
 موافقتك قبل الفلوس والنشر<br>ذاكرتك على جهازك بس<br>صراحة من غير مجاملة</div></aside>
 <main><div id="colony"><div id="core">EVE</div></div>
@@ -85,6 +88,25 @@ async function callTool(id,label){add('شغلي: '+label,true);
  const j=await r.json();add(j.reply)}catch(e){add('حصلت مشكلة في الاتصال المحلي. اقفل وافتح EVE تاني.')}}
 document.getElementById('selfcheck').onclick=async()=>{add('افحصي كل الأدوات',true);
  try{const r=await fetch('/api/selfcheck');const j=await r.json();add(j.reply)}catch(e){add('الفحص ما وصلش. اقفل وافتح EVE تاني.')}};
+
+let setupTimer=null;
+async function pollSetup(){
+ try{const r=await fetch('/api/model-setup/status');const j=await r.json();
+  const st=j.setup;const el=document.getElementById('modelsetup-status');
+  el.textContent=st.stage_text+(st.percent!=null&&st.running?' ('+Math.round(st.percent)+'%)':'');
+  if(st.state==='done'||st.state==='error'||st.state==='cancelled'){
+   clearInterval(setupTimer);setupTimer=null;add(st.stage_text);}}
+ catch(e){clearInterval(setupTimer);setupTimer=null}}
+document.getElementById('modelsetup').onclick=async()=>{
+ try{const r=await fetch('/api/model-setup/status?detect=1');const j=await r.json();
+  if(j.detect&&j.detect.ready){add('النموذج المحلي '+j.plan.model+' موجود وشغال أصلًا، ما نزلتش حاجة.');return}
+  if(j.setup.running){add('الإعداد شغال أصلًا: '+j.setup.stage_text);return}
+  const ok=confirm(j.plan.frank_text+'\n\nالخطوات:\n- '+j.plan.steps.join('\n- ')+'\n\nأوافق وأبدأ التنزيل؟');
+  if(!ok){add('تمام، ما نزلتش حاجة. دوس الزرار تاني وقت ما توافق.');return}
+  const r2=await fetch('/api/model-setup/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved:true})});
+  const j2=await r2.json();add(j2.reply||'بدأت الإعداد…');
+  if(!setupTimer)setupTimer=setInterval(pollSetup,2000);pollSetup();
+ }catch(e){add('حصلت مشكلة في الاتصال المحلي. اقفل وافتح EVE تاني.')}};
 fetch('/api/status').then(r=>r.json()).then(j=>{
  document.getElementById('version').textContent='نسخة '+j.version;
  document.getElementById('status').textContent='EVE نسخة '+j.version+' • '+j.tools+' أداة • الذاكرة على جهازك • ميزانية صفر'+(j.ollama.available?' • نموذج محلي: '+j.ollama.model:' • شغالة أوفلاين بمخها المحلي');
@@ -96,7 +118,9 @@ fetch('/api/status').then(r=>r.json()).then(j=>{
 </script></body></html>"""
 
 
-def make_handler(runtime: Runtime):
+def make_handler(runtime: Runtime, setup_flow=None):
+    # One setup state machine per UI; injectable for tests (mocked).
+    model_setup = setup_flow if setup_flow is not None else ModelSetup()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):  # quiet
             pass
@@ -114,7 +138,14 @@ def make_handler(runtime: Runtime):
                        "application/json; charset=utf-8", status)
 
         def do_GET(self) -> None:
-            if self.path == "/api/status":
+            if self.path.startswith("/api/model-setup/status"):
+                payload = {"setup": model_setup.status(),
+                           "plan": model_setup.plan(),
+                           "version": __version__}
+                if "detect=1" in self.path:
+                    payload["detect"] = model_setup.detect()
+                self._json(payload)
+            elif self.path == "/api/status":
                 self._json({
                     "version": __version__,
                     "tools": len(TOOLS),
@@ -161,6 +192,27 @@ def make_handler(runtime: Runtime):
                 data = json.loads(self.rfile.read(length) or b"{}")
             except (ValueError, UnicodeDecodeError):
                 self._json({"reply": "الطلب وصل مش مفهوم، جرب تاني."}, 400)
+                return
+            if self.path == "/api/model-setup/start":
+                # Approval gate: no explicit approved:true, no download.
+                if data.get("approved") is not True:
+                    self._json({
+                        "reply": "مستنية موافقتك الصريحة قبل ما أنزل "
+                                 "أي حاجة.",
+                        "setup": model_setup.run(approved=False),
+                        "plan": model_setup.plan(),
+                        "version": __version__}, 403)
+                    return
+                started = model_setup.start_in_thread(approved=True)
+                self._json({
+                    "reply": "بدأت إعداد النموذج المحلي بموافقتك. "
+                             "هوريك التقدم خطوة بخطوة هنا.",
+                    "setup": started, "version": __version__})
+                return
+            if self.path == "/api/model-setup/cancel":
+                self._json({"reply": "طلبت إلغاء الإعداد.",
+                            "setup": model_setup.cancel(),
+                            "version": __version__})
                 return
             if self.path == "/api/tool":
                 tool = str(data.get("tool", ""))

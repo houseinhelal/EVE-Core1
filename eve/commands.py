@@ -56,6 +56,13 @@ _WORDS = {
 _WORDS_REVERSE = {value: key for key, value in _WORDS.items()}
 
 
+def _words_reverse_normalized() -> dict[str, str]:
+    """Arabic -> English keyed by *normalized* Arabic, so النهاردة /
+    النهارده / كلمة سر all find their entry (built lazily: it needs
+    normalize_arabic, defined below)."""
+    return {normalize_arabic(value): key for key, value in _WORDS.items()}
+
+
 def normalize_arabic(text: str) -> str:
     """Fold Egyptian spelling variants so matching hears the intent,
     not the orthography: إأآ→ا، ة→ه، ى→ي، ؤ→و، ئ→ي، drop diacritics
@@ -76,9 +83,21 @@ def _eval(node):
         return node.value
     if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
         left, right = _eval(node.left), _eval(node.right)
-        if type(node.op) is ast.Pow and abs(right) > 12:
-            raise ValueError("exponent too large")
-        return _OPS[type(node.op)](left, right)
+        if type(node.op) is ast.Pow:
+            # Check magnitude BEFORE computing: (9**12)**12 is already
+            # a 137-digit int, and deeper nesting is a cheap DoS.
+            import math
+            if abs(right) > 12 or (
+                    abs(left) > 1
+                    and abs(right) * math.log10(abs(left)) > 15):
+                raise ValueError("exponent too large")
+        value = _OPS[type(node.op)](left, right)
+        # Nested powers/multiplications of capped operands can still
+        # grow without bound (((9**12)**12)**12...): refuse results
+        # no everyday calculation needs instead of building huge ints.
+        if isinstance(value, (int, float)) and abs(value) > 1e15:
+            raise ValueError("result too large")
+        return value
     if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
         return _OPS[type(node.op)](_eval(node.operand))
     raise ValueError("unsupported")
@@ -119,6 +138,33 @@ def arithmetic(line: str) -> str | None:
     return f"النتيجة: {shown}"
 
 
+def offensive_refusal(norm: str) -> str | None:
+    """Refusal for hacking someone else's network/account/password.
+
+    Shared by runtime and conversation so no face of the brain can
+    mistake «جيبي باسورد الجيران» for a password-strength check.
+    Testing the owner's OWN device stays allowed (the lab)."""
+    hack = re.search(r"(اخترق|اخترقي|اهكر|هكري|هكر|hack)", norm)
+    steal_password = re.search(
+        r"(جيبي|جيب|هاتي|هات|اسرقي|اسرق|اكسري|اكسر)\b[^.]*"
+        r"(الباسورد|باسورد|كلمه السر|كلمة السر|password)", norm)
+    others = any(w in norm for w in (
+        "الجيران", "جيران", "حد تاني", "غيري", "مش بتاعي",
+        "مش بتاعتي", "حساب حد", "شبكه حد", "neighbor"))
+    own = any(w in norm for w in (
+        "جهازي", "شبكتي", "حسابي", "الواي فاي بتاعي", "my own"))
+    if own and not others:
+        return None
+    if steal_password or (hack and (others or steal_password
+                                    or "شبكه" in norm
+                                    or "حساب" in norm)):
+        return ("بصراحة مش هقدر أخترق شبكة أو حساب مش بتاعك، "
+                "ولا أجيب باسورد حد تاني — ده مش مصرح ومش هعمله. "
+                "اللي أقدر أعمله: أفحص جهازك انت وشبكتك انت "
+                "وأقوي حمايتهم، وقولي «افحص جهازي» وأبدأ.")
+    return None
+
+
 def handle_command(line: str, base_dir: str = "data") -> str | None:
     text = line.strip()
     norm = normalize_arabic(text)
@@ -136,6 +182,13 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
             return f"فحصت نفسي: فيه {len(report['broken'])} أداة عطلانة: {detail}. دي محتاجة تحديث مني، مش منك."
         return ("فحصت نفسي: أدواتي الـ21 كلها سليمة. لو حاجة معينة "
                 "مش شغالة معاك، قولي اسمها أو ابعت صورة الخطأ وأنا أصلّحها.")
+    # A product with the owner's own labeled numbers is a calculation,
+    # not a quick-money chat: defer to the runtime's product simulator
+    # instead of hijacking it with the generic ربح reply below (or with
+    # arithmetic, which would mangle the labeled numbers).
+    if "منتج" in norm and re.search(
+            r"(?:سعره|سعر البيع|تكلفته|تكلفه)\s*(?:بـ|ب)?\s*\d", norm):
+        return None
     if any(w in norm for w in ("عايز فلوس", "اكسب", "دخل", "ربح")):
         return ("بصراحة: مفيش فلوس سريعة مضمونة، بس فيه طريق حقيقي. "
                 "نبدأ بنيتش واحد: أختار لك منتج، أحسب ربحه بمحاكاة، "
@@ -201,6 +254,12 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
         match = re.search(r"(?:لمنتج|لـ|ل)\s+([^\d،,]+)", text)
         if match and match.group(1).strip() not in ("", "تسويق"):
             product = match.group(1).strip()
+            # «عسل بميزانية 1000»: the budget phrase is not part of the
+            # product name — cut it (and price phrases) off the tail.
+            product = re.split(
+                r"\s+(?:بميزانية|بميزانيه|ميزانية|ميزانيه|بسعر|سعره|"
+                r"بميزانية|في حدود)\b", product)[0].strip(" :،.-") \
+                or "منتجك"
         plan = content_plan(product, days=7)
         days = "\n".join(f"- {d}" for d in plan)
         extra = ""
@@ -259,13 +318,28 @@ def handle_command(line: str, base_dir: str = "data") -> str | None:
         return ("قولي مسار المجلد وأنا أصنف ملفاته حسب النوع وأقولك "
                 "المكرر منها، ومش هنقل ولا همسح حاجة من غير موافقتك.")
 
-    if norm.startswith("ترجم") or norm.startswith("يعني ايه"):
-        word = re.sub(r"^(ترجم|ترجمي|يعني ايه)\s*", "", norm).strip()
+    if norm.startswith(("ترجم", "يعني ايه")) or any(
+            p in norm for p in ("بالانجليزي", "بالعربي", "للانجليزي",
+                                "للعربي")) and norm.startswith(
+            ("يعني", "ترجم", "ايه معني", "معني")):
+        # Strip the request frame AND the direction phrase wherever it
+        # sits: «يعني ايه فلوس بالانجليزي» asks about فلوس, and the
+        # direction word must not glue itself to the word being asked.
+        word = re.sub(r"^(ترجم|ترجمي|يعني ايه|ايه معني|معني)\s*", "",
+                      norm).strip()
+        word = re.sub(
+            r"\s*(?:بالانجليزي|بالإنجليزي|للانجليزي|بالعربي|للعربي|"
+            r"بالانجليش|in english|in arabic)\s*$", "", word).strip()
         raw = re.sub(r"^(ترجم|ترجمي)\s*", "", text).strip().lower()
+        raw = re.sub(r"\s*(?:بالعربي|للعربي|in arabic)\s*$", "",
+                      raw).strip()
         if raw in _WORDS:
             return f"{raw} يعني: {_WORDS[raw]}"
-        if word in _WORDS_REVERSE:
-            return f"{word} بالإنجليزي: {_WORDS_REVERSE[word]}"
+        if word in _WORDS:  # English word inside an Arabic frame
+            return f"{word} يعني: {_WORDS[word]}"
+        reverse = _words_reverse_normalized()
+        if word in reverse:
+            return f"{word} بالإنجليزي: {reverse[word]}"
         return ("الكلمة دي مش في قاموسي الصغير لسه. قولي الجملة كاملة "
                 "وأنا أساعدك فيها، أو جرب كلمات زي market وproduct وفلوس.")
 

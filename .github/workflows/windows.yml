@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release view v0.33 >/dev/null 2>&1 || gh release create v0.33 --target "${{ inputs.commit_sha }}" --title "EVE v0.33" --notes "EVE v0.33 built from commit ${{ inputs.commit_sha }} (workflow run ${{ github.run_id }}). See BUILD_INFO.txt and SHA256 in workflow logs."
-          gh release upload v0.33 dist/EVE.exe --clobber
-          gh release upload v0.33 Output/EVE-Setup.exe --clobber
-          gh release upload v0.33 dist/BUILD_INFO.txt --clobber
+          gh release view v0.35 >/dev/null 2>&1 || gh release create v0.35 --target "${{ inputs.commit_sha }}" --title "EVE v0.35" --notes "EVE v0.35 built from commit ${{ inputs.commit_sha }} (workflow run ${{ github.run_id }}). See BUILD_INFO.txt and SHA256 in workflow logs."
+          gh release upload v0.35 dist/EVE.exe --clobber
+          gh release upload v0.35 Output/EVE-Setup.exe --clobber
+          gh release upload v0.35 dist/BUILD_INFO.txt --clobber

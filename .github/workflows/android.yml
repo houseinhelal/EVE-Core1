@@ -39,6 +39,6 @@ jobs:
           echo "workflow=${{ github.workflow }}" >> BUILD_INFO_ANDROID.txt
           echo "run_id=${{ github.run_id }}" >> BUILD_INFO_ANDROID.txt
           cat BUILD_INFO_ANDROID.txt
-          gh release view v0.35 >/dev/null 2>&1 || gh release create v0.35 --target "${{ inputs.commit_sha }}" --title "EVE v0.35" --notes "EVE v0.35 built from commit ${{ inputs.commit_sha }} (workflow run ${{ github.run_id }}). See BUILD_INFO files and SHA256 in workflow logs."
-          gh release upload v0.35 EVE-companion.apk --clobber
-          gh release upload v0.35 BUILD_INFO_ANDROID.txt --clobber
+          gh release view v0.36 >/dev/null 2>&1 || gh release create v0.36 --target "${{ inputs.commit_sha }}" --title "EVE v0.36" --notes "EVE v0.36 built from commit ${{ inputs.commit_sha }} (workflow run ${{ github.run_id }}). See BUILD_INFO files and SHA256 in workflow logs."
+          gh release upload v0.36 EVE-companion.apk --clobber
+          gh release upload v0.36 BUILD_INFO_ANDROID.txt --clobber

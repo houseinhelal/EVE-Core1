@@ -25,7 +25,7 @@ import re
 import sys
 from pathlib import Path
 
-__version__ = "0.35.0"
+__version__ = "0.36.0"
 
 #: Stamped by a packaging step that rewrites source; empty in the repo.
 EMBEDDED_BUILD_SHA = ""
@@ -76,8 +76,10 @@ def _resolve(env=None, search_paths=None) -> tuple[str, str]:
              else _candidate_files(environ))
     for path in files:
         try:
+            # utf-8-sig: a stamp written by a Windows tool may carry
+            # a BOM, which must not invalidate an otherwise good SHA.
             words = Path(path).read_text(
-                encoding="utf-8", errors="ignore").split()
+                encoding="utf-8-sig", errors="ignore").split()
         except OSError:
             continue
         sha = _valid(words[0] if words else "")
@@ -100,7 +102,9 @@ def short_build_sha(env=None, search_paths=None) -> str:
 
 
 def version_string(env=None, search_paths=None) -> str:
-    """``0.32.0+b12cf34`` when stamped, else ``0.32.0 (build unknown)``."""
+    """``<version>+b12cf34`` when stamped, else the honest fallback
+    ``<version> (build unknown)`` — the version always shows, the
+    build is never invented."""
     short = short_build_sha(env, search_paths)
     if short == UNKNOWN:
         return f"{__version__} (build unknown)"
@@ -113,6 +117,9 @@ def build_info(env=None, search_paths=None) -> dict:
         "version": __version__,
         "build_sha": sha,
         "build_sha_short": sha[:7] if sha != UNKNOWN else UNKNOWN,
-        "build": version_string(env, search_paths),
+        # Derived from the same resolution, so "build" can never
+        # disagree with "build_sha" above.
+        "build": (f"{__version__} (build unknown)" if sha == UNKNOWN
+                  else f"{__version__}+{sha[:7]}"),
         "build_source": source,
     }

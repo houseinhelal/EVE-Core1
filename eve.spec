@@ -16,17 +16,33 @@
 import os
 from PyInstaller.utils.hooks import collect_submodules
 
-# Build SHA stamped by CI (eve/build_sha.txt from GITHUB_SHA); bundled
-# so the exe can show version+build. Absent locally = build unknown.
-_datas = [("docs", "docs")]
-if os.path.exists("eve/build_sha.txt"):
-    _datas.append(("eve/build_sha.txt", "eve"))
+# Build SHA stamped by CI (eve/build_sha.txt, written by the Windows
+# workflow from the checked-out commit); bundled so the exe can show
+# version+build instead of "build unknown". Paths are relative to
+# this spec file (SPECPATH), NOT the caller's cwd: invoking
+# `pyinstaller path/to/eve.spec` from elsewhere used to silently skip
+# the stamp (and docs) and ship an exe reporting build unknown.
+# The stamp is bundled at both _MEIPASS/eve/ and _MEIPASS/ root;
+# eve/build_info.py searches both. Absent locally = honest
+# "build unknown", but say so loudly at build time.
+_base = globals().get("SPECPATH")
+if not _base:
+    _base = (os.path.dirname(os.path.abspath(__file__))
+             if "__file__" in globals() else ".")
+_datas = [(os.path.join(_base, "docs"), "docs")]
+_stamp = os.path.join(_base, "eve", "build_sha.txt")
+if os.path.exists(_stamp):
+    _datas.append((_stamp, "eve"))
+    _datas.append((_stamp, "."))
+else:
+    print("WARNING: eve/build_sha.txt missing - this exe will report "
+          "'build unknown'. CI stamps it before running pyinstaller.")
 
 hiddenimports = collect_submodules("eve") + ["webview"]
 
 a = Analysis(
-    ["eve_app.py"],
-    pathex=["."],
+    [os.path.join(_base, "eve_app.py")],
+    pathex=[_base],
     binaries=[],
     datas=_datas,
     hiddenimports=hiddenimports,

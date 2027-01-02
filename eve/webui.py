@@ -314,7 +314,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
  <nav id="history" aria-label="محادثات سابقة"></nav>
  <div class="side-foot">
   <div id="memory-indicator" role="status" aria-live="polite">
-   الذاكرة والسياق: <b>بتحقق…</b></div>
+   الذاكرة والسياق: <b>لسه ما وصلش عدد الأحداث المحفوظة</b></div>
   <button class="side-btn" id="settings-btn" type="button">
    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
    الإعدادات</button>
@@ -410,7 +410,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 
   <div class="set-row"><div>
     <div class="set-label">النموذج المحلي</div>
-    <div class="set-note" id="model-note">بتحقق من الحالة…</div></div>
+    <div class="set-note" id="model-note">حالة النموذج المحلي هتظهر هنا أول ما EVE ترد على فحص الحالة.</div></div>
    <button class="set-btn" id="modelsetup" type="button">ثبتي النموذج المحلي</button>
   </div>
   <div id="modelsetup-status" role="status" aria-live="polite"></div>
@@ -434,12 +434,12 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 
   <div class="set-row"><div>
     <div class="set-label">الصوت والإملاء</div>
-    <div class="set-note" id="voice-note">بتحقق…</div></div>
+    <div class="set-note" id="voice-note">حالة الصوت هتظهر هنا أول ما EVE ترد على فحص الحالة.</div></div>
   </div>
 
   <div class="set-row"><div>
     <div class="set-label">الذاكرة والسياق</div>
-    <div class="set-note" id="memory-note">بتحقق…</div></div>
+    <div class="set-note" id="memory-note">عدد الأحداث المحفوظة هيظهر هنا أول ما EVE ترد على فحص الحالة.</div></div>
   </div>
 
   <div class="set-row"><div>
@@ -461,6 +461,27 @@ const chatEl=$("chat"),scrollEl=$("chat-scroll"),emptyEl=$("empty"),
  sendBtn=$("send"),input=$("in"),micBtn=$("mic-btn");
 let busy=false,attachments=[],statusInfo=null;
 const CONN_ERR="حصلت مشكلة في الاتصال المحلي. اقفل وافتح EVE تاني.";
+/* Status resilience: one slow/failed /api/status must never claim EVE
+   is unreachable while chat works. loadStatus retries with a timeout,
+   and the "مش قادرة أوصل" banner appears only after repeated failed
+   rounds with no successful local contact in between. Any HTTP reply
+   (chat, tool, status) counts as contact and resets the counter. */
+let statusFailures=0,lastContactOk=0,statusLiveOk=false,
+ statusInFlight=null,
+ statusRetryTimer=null,connNoticeShown=false;
+const STATUS_CACHE_KEY="eve_last_status_v1";
+const STATUS_TIMEOUT_MS=5000,STATUS_ATTEMPTS=3,STATUS_BANNER_AFTER=3;
+function markContactOk(){lastContactOk=Date.now();statusFailures=0;
+ if(connNoticeShown){connNoticeShown=false;$("notice").hidden=true}}
+async function fetchJSONWithTimeout(url,ms){
+ const ctl=(typeof AbortController!=="undefined")?
+  new AbortController():null;
+ const timer=ctl?setTimeout(()=>ctl.abort(),ms):null;
+ try{const r=await fetch(url,ctl?{signal:ctl.signal}:undefined);
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  markContactOk();
+  return await r.json()}
+ finally{if(timer)clearTimeout(timer)}}
 
 /* ---------- conversations: local copy + backend context ---------- */
 const LS_KEY="eve_ui_conversations_v1";
@@ -702,6 +723,7 @@ micBtn.addEventListener("click",()=>{
 async function postJSON(url,body){
  const r=await fetch(url,{method:"POST",
   headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ markContactOk();  /* a reply here means EVE is reachable, period */
  return r.json()}
 async function ask(display,composed,files){
  add(display,true,files);setBusy(true);
@@ -854,6 +876,10 @@ function toggleSidebar(force){
 $("menu-btn").addEventListener("click",()=>toggleSidebar());
 $("scrim").addEventListener("click",()=>toggleSidebar(false));
 function openSettings(){$("settings-overlay").hidden=false;
+ /* Never open onto a stuck "checking…" note: show the last known status (or an
+    honest fallback) immediately, then refresh in the background. */
+ if(statusInfo)applyStatus(statusInfo,true);else applyStatusFallback();
+ loadStatus();
  $("settings-close").focus()}
 function closeSettings(){$("settings-overlay").hidden=true;input.focus()}
 $("settings-btn").addEventListener("click",()=>{
@@ -882,50 +908,109 @@ function updateMemoryIndicator(){
  $("memory-indicator").appendChild(document.createTextNode(
   "الذاكرة والسياق: "));
  const b=document.createElement("b");
- b.textContent=events==null?"بتحقق…":
+ b.textContent=events==null?"لسه ما وصلش عدد الأحداث المحفوظة":
   events+" حدث محفوظ على جهازك";
  $("memory-indicator").appendChild(b);
  $("memory-indicator").appendChild(document.createTextNode(
   " • سياق المحادثة دي: "+ctx+" رسالة"));
- $("memory-note").textContent=events==null?"بتحقق…":
+ $("memory-note").textContent=events==null?
+  "سياق المحادثة الحالية "+ctx+" رسالة. عدد الأحداث المحفوظة "+
+  "لسه ما وصلش من EVE — هيظهر أول ما فحص الحالة يرد. "+
+  "الذاكرة ما بتطلعش بره الجهاز.":
   events+" حدث محفوظ على جهازك، وسياق المحادثة الحالية "+ctx+
   " رسالة. الذاكرة ما بتطلعش بره الجهاز."}
+function cacheStatus(j){
+ try{localStorage.setItem(STATUS_CACHE_KEY,JSON.stringify({
+  version:j.version,build:j.build,build_sha_short:j.build_sha_short,
+  tools:j.tools,tool_list:j.tool_list||[],ollama:j.ollama||null,
+  runtime:{events_remembered:j.runtime?
+   j.runtime.events_remembered:null}}))}catch(e){}}
+function readCachedStatus(){
+ try{const j=JSON.parse(localStorage.getItem(STATUS_CACHE_KEY)||"null");
+  return (j&&typeof j==="object"&&j.version)?j:null}catch(e){return null}}
+/* Paint status + settings from one status payload. fromCache=true
+   labels it as the last known state and never raises the model
+   banner from stale data. Build stamp (j.build, e.g. 0.35.0+abc1234)
+   wins over the plain version everywhere it is shown. */
+function applyStatus(j,fromCache){
+ const build=j.build||j.version||"";
+ const model=j.ollama&&j.ollama.available;
+ const mode=(j.ollama&&j.ollama.mode)||(model?"model":"offline");
+ const reason=(j.ollama&&j.ollama.reason)||"";
+ $("status-dot").className=fromCache?"":"ok";
+ $("status-text").textContent="متصلة • نسخة "+build+" • "+
+  (mode==="model"?"وضع النموذج المحلي: "+j.ollama.model:
+   "وضع أوفلاين على جهازك"+(reason?" — "+reason:""))+
+  (fromCache?" (آخر حالة معروفة، بحدّثها…)":"");
+ if(!fromCache)updateModelBanner(j.ollama);
+ $("settings-version").textContent="نسخة "+build+
+  " • كل حاجة على جهازك، ميزانية صفر";
+ $("model-note").textContent=model?
+  "وضع النموذج المحلي — شغال: "+j.ollama.model+
+  " — ردود أذكى، ولسه كله على جهازك.":
+  "وضع أوفلاين"+(reason?" — "+reason:"")+
+  " النموذج المحلي (تنزيل حوالي ٣ جيجا، وحوالي ٥ جيجا فاضية "+
+  "على الهارد) بيخلي الردود أذكى. التنزيل بموافقتك بس.";
+ if(j.tools!=null)$("tools-note").textContent=j.tools+
+  " أداة. الفحص بيجربهم كلهم ويقولك لو فيه حاجة عطلانة.";
+ const hasVoice=(j.tool_list||[]).some(t=>t.id==="voice");
+ $("voice-note").textContent=
+  (SR?"الإملاء الصوتي متاح في النافذة دي من زرار الميكروفون، وحسب المتصفح ممكن صوتك يتعالج بره الجهاز. ":
+      "الإملاء الصوتي مش متاح في النافذة دي (على ويندوز جرّب Win+H). ")+
+  (hasVoice?"أداة السمع والكلام على الجهاز موجودة، وقول «ابدئي مكالمة» في الشات عشان تتكلموا.":
+            "أداة السمع والكلام مش موجودة في النسخة دي.");
+ renderTools(j.tool_list||[]);
+ updateMemoryIndicator()}
+/* No status payload yet (first run / status endpoint slow): settings
+   still say something true and final-looking, never a stuck "checking…" note.
+   Voice availability is known locally; memory context is local too. */
+function applyStatusFallback(){
+ $("model-note").textContent=
+  "لسه ما وصلتش لحالة النموذج المحلي. ده مش معناه إن EVE واقفة — "+
+  "جرّب تبعت رسالة في الشات، أو دوس «حاولي تاني» فوق. "+
+  "التنزيل بموافقتك بس، ومفيش حاجة هتتنزل من هنا لوحدها.";
+ $("voice-note").textContent=SR?
+  "الإملاء الصوتي متاح في النافذة دي من زرار الميكروفون، وحسب المتصفح ممكن صوتك يتعالج بره الجهاز.":
+  "الإملاء الصوتي مش متاح في النافذة دي (على ويندوز جرّب Win+H).";
+ updateMemoryIndicator()}
+function scheduleStatusRetry(ms){
+ if(statusRetryTimer)clearTimeout(statusRetryTimer);
+ statusRetryTimer=setTimeout(()=>{statusRetryTimer=null;loadStatus()},ms)}
 async function loadStatus(){
- try{const r=await fetch("/api/status");const j=await r.json();
-  statusInfo=j;
-  const model=j.ollama&&j.ollama.available;
-  const mode=(j.ollama&&j.ollama.mode)||(model?"model":"offline");
-  const reason=(j.ollama&&j.ollama.reason)||"";
-  $("status-dot").className="ok";
-  $("status-text").textContent="متصلة • نسخة "+j.version+" • "+
-   (mode==="model"?"وضع النموذج المحلي: "+j.ollama.model:
-    "وضع أوفلاين على جهازك"+(reason?" — "+reason:""));
-  updateModelBanner(j.ollama);
-  $("settings-version").textContent="نسخة "+j.version+
-   " • كل حاجة على جهازك، ميزانية صفر";
-  $("model-note").textContent=model?
-   "وضع النموذج المحلي — شغال: "+j.ollama.model+
-   " — ردود أذكى، ولسه كله على جهازك.":
-   "وضع أوفلاين"+(reason?" — "+reason:"")+
-   " النموذج المحلي (تنزيل حوالي ٣ جيجا، وحوالي ٥ جيجا فاضية "+
-   "على الهارد) بيخلي الردود أذكى. التنزيل بموافقتك بس.";
-  $("tools-note").textContent=j.tools+
-   " أداة. الفحص بيجربهم كلهم ويقولك لو فيه حاجة عطلانة.";
-  const hasVoice=(j.tool_list||[]).some(t=>t.id==="voice");
-  $("voice-note").textContent=
-   (SR?"الإملاء الصوتي متاح في النافذة دي من زرار الميكروفون، وحسب المتصفح ممكن صوتك يتعالج بره الجهاز. ":
-       "الإملاء الصوتي مش متاح في النافذة دي (على ويندوز جرّب Win+H). ")+
-   (hasVoice?"أداة السمع والكلام على الجهاز موجودة، وقول «ابدئي مكالمة» في الشات عشان تتكلموا.":
-             "أداة السمع والكلام مش موجودة في النسخة دي.");
-  $("retry").hidden=true;
-  renderTools(j.tool_list||[]);
-  updateMemoryIndicator()}
- catch(e){
-  $("status-dot").className="err";
-  $("status-text").textContent="مش قادرة أوصل لـEVE على الجهاز";
+ if(statusInFlight)return statusInFlight;  /* dedupe racing callers */
+ statusInFlight=(async()=>{
+  let lastErr=null;
+  for(let attempt=0;attempt<STATUS_ATTEMPTS;attempt++){
+   if(attempt)await new Promise(r=>setTimeout(r,500*attempt));
+   try{const j=await fetchJSONWithTimeout(
+     "/api/status",STATUS_TIMEOUT_MS);
+    statusInfo=j;statusLiveOk=true;cacheStatus(j);
+    $("retry").hidden=true;
+    applyStatus(j,false);
+    return}
+   catch(e){lastErr=e}}
+  /* All attempts failed. Keep the last known state on screen; only
+     claim EVE is unreachable after repeated failed rounds AND no
+     successful contact (chat/tool/status) since they started. */
+  statusFailures++;
   $("retry").hidden=false;
-  showNotice("مش قادرة أوصل لـEVE المحلية. اقفل البرنامج وافتحه تاني، "+
-   "أو دوس «حاولي تاني».")}}
+  if(statusInfo)applyStatus(statusInfo,true);
+  else{$("status-dot").className="";
+   $("status-text").textContent=
+    "لسه بحاول أوصل لـEVE على الجهاز… لو طولت دوس «حاولي تاني»";
+   applyStatusFallback()}
+  const recentlyOk=Date.now()-lastContactOk<300000;
+  if(statusFailures>=STATUS_BANNER_AFTER&&!recentlyOk&&
+   !statusLiveOk){
+   $("status-dot").className="err";
+   $("status-text").textContent="مش قادرة أوصل لـEVE على الجهاز";
+   connNoticeShown=true;
+   showNotice("مش قادرة أوصل لـEVE المحلية. اقفل البرنامج وافتحه تاني، "+
+    "أو دوس «حاولي تاني».");
+   scheduleStatusRetry(15000)}  /* keep trying quietly to recover */
+  else scheduleStatusRetry(4000);
+ })();
+ try{await statusInFlight}finally{statusInFlight=null}}
 $("retry").addEventListener("click",loadStatus);
 
 /* ---------- boot: local history, seeded from backend if empty ---------- */
@@ -944,6 +1029,10 @@ async function seedFromBackend(){
    c.updated=Date.now();saveStore();renderHistory();renderChat()}}
  catch(e){}}
 renderHistory();renderChat();updateSend();
+/* Settings/status paint instantly from the last known status, then
+   loadStatus refreshes; a slow first fetch leaves nothing stuck. */
+statusInfo=readCachedStatus();
+if(statusInfo)applyStatus(statusInfo,true);else applyStatusFallback();
 loadStatus();seedFromBackend();
 input.focus();
 </script></body></html>"""

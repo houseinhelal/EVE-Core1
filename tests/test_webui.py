@@ -117,6 +117,49 @@ class WebUITests(unittest.TestCase):
         self.assertIsInstance(status["ollama"]["reason"], str)
         self.assertTrue(status["ollama"]["reason"])
 
+    def test_status_resilience_no_false_unreachable_banner(self):
+        page = self._get("/")
+        # Status fetch has a timeout and retries before giving up.
+        for marker in ("fetchJSONWithTimeout", "AbortController",
+                       "STATUS_TIMEOUT_MS=5000", "STATUS_ATTEMPTS=3",
+                       "attempt<STATUS_ATTEMPTS"):
+            self.assertIn(marker, page)
+        # The unreachable banner is gated on repeated failed rounds
+        # with no recent successful contact; chat/tool replies count
+        # as contact and reset the counter (chat working => no banner).
+        self.assertIn("STATUS_BANNER_AFTER=3", page)
+        self.assertIn("statusFailures>=STATUS_BANNER_AFTER", page)
+        self.assertIn("!recentlyOk", page)
+        self.assertIn("!statusLiveOk", page)
+        self.assertIn("function markContactOk()", page)
+        self.assertGreaterEqual(page.count("markContactOk();"), 2)
+        gate = page.index("statusFailures>=STATUS_BANNER_AFTER")
+        banner = page.index("مش قادرة أوصل لـEVE المحلية")
+        self.assertLess(gate, banner)
+        # Concurrent loadStatus callers are deduped, recovery retries
+        # are scheduled instead of leaving a dead banner forever.
+        self.assertIn("if(statusInFlight)return statusInFlight", page)
+        self.assertIn("scheduleStatusRetry(15000)", page)
+
+    def test_settings_never_stuck_checking_and_use_cache(self):
+        page = self._get("/")
+        # No settings/status note can sit on "checking…" forever.
+        self.assertNotIn("بتحقق", page)
+        # Last known status is cached and repainted on boot and when
+        # Settings opens; without one, an honest fallback is shown.
+        for marker in ("eve_last_status_v1", "readCachedStatus()",
+                       "cacheStatus(j)", "applyStatus(statusInfo,true)",
+                       "applyStatusFallback()",
+                       "آخر حالة معروفة",
+                       "لسه ما وصلش عدد الأحداث المحفوظة"):
+            self.assertIn(marker, page)
+        # Build stamp (version+sha) is what the UI shows, not the
+        # plain version alone.
+        self.assertIn("j.build||j.version", page)
+        status = json.loads(self._get("/api/status"))
+        self.assertIn("build", status)
+        self.assertTrue(status["build"].startswith(__version__))
+
     def test_approval_card_marker(self):
         page = self._get("/")
         self.assertIn("approval-card", page)

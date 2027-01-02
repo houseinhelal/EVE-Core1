@@ -114,3 +114,68 @@ class Ledger:
                 "net": round(income - expense, 2),
                 "verdict": "صافي ربح." if income >= expense
                            else "بصراحة: المصروف أكبر من الدخل."}
+
+
+def analyze_file(path: str, max_bytes: int = 2_000_000) -> dict:
+    """Real, bounded analysis of one local file (read-only).
+
+    Returns counts/hash/preview actually computed from the bytes on
+    disk; a missing/unreadable file is an honest error, never a
+    sample substituted for the owner's file.
+    """
+    target = Path(str(path or "").strip().strip('"\'')).expanduser()
+    if not target.is_file():
+        return {"ok": False, "path": str(target),
+                "error": f"الملف مش موجود عندي: {target}"}
+    try:
+        size = target.stat().st_size
+        with target.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
+    except OSError as error:
+        return {"ok": False, "path": str(target),
+                "error": f"ما قدرتش أقرا الملف: {error}"}
+    truncated = len(raw) > max_bytes
+    raw = raw[:max_bytes]
+    text = raw.decode("utf-8", errors="replace")
+    lines = text.splitlines()
+    words = re.findall(r"[^\W_]+", text, re.UNICODE)
+    result = {
+        "ok": True, "path": str(target), "name": target.name,
+        "suffix": target.suffix.lower() or "(بدون امتداد)",
+        "size_bytes": size, "truncated": truncated,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "lines": len(lines), "words": len(words),
+        "characters": len(text),
+        "top_words": Counter(w.lower() for w in words
+                             if len(w) > 2).most_common(8),
+        "preview": "\n".join(lines[:5])[:800],
+    }
+    if target.suffix.lower() == ".csv" and lines:
+        result["csv_columns"] = lines[0].count(",") + 1
+        result["csv_rows"] = max(0, len(lines) - 1)
+    if target.suffix.lower() == ".json":
+        try:
+            import json
+            data = json.loads(text)
+            result["json_type"] = type(data).__name__
+            if isinstance(data, dict):
+                result["json_keys"] = list(data)[:20]
+            elif isinstance(data, list):
+                result["json_items"] = len(data)
+        except ValueError as error:
+            result["json_error"] = str(error)
+    top = "، ".join(f"{w} ({n})" for w, n in result["top_words"])
+    result["summary"] = (
+        f"حللت الملف «{result['name']}» فعليًا من القرص: "
+        f"{size} بايت، {result['lines']} سطر، {result['words']} كلمة، "
+        f"{result['characters']} حرف، النوع {result['suffix']}، "
+        f"بصمته sha256 {result['sha256'][:16]}…"
+        + (" (قريت أول 2MB بس عشان الحجم)" if truncated else "")
+        + (f". أكتر كلمات متكررة: {top}." if top else ".")
+        + (f" صفوف CSV: {result['csv_rows']} وأعمدة: "
+           f"{result['csv_columns']}." if "csv_rows" in result else "")
+        + (f" مفاتيح JSON: {result.get('json_keys')}."
+           if result.get("json_keys") else "")
+        + (f"\nأول سطور:\n{result['preview']}" if result["preview"]
+           else "\nالملف فاضي أو مفيهوش نص مقروء."))
+    return result

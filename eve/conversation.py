@@ -64,6 +64,12 @@ _TOPIC_TOOLS = {
     "امن سيبراني": "fields", "أمن سيبراني": "fields",
 }
 _TOOL_KEYWORDS = {
+    "research": ("اخر اخبار", "آخر أخبار", "احدث", "أحدث", "تطورات",
+                 "معلومات عن", "latest", "current news"),
+    "file_analysis": ("حلل الملف", "حللي الملف", "تحليل ملف",
+                      "اقرا الملف", "اقرأ الملف", "لخص الملف"),
+    "tool_creation": ("اصنع أداة", "اصنعي أداة", "اعمل أداة",
+                      "اعملي أداة", "أداة جديدة"),
     "marketing": ("تسويق", "اعلان", "إعلان", "حمله", "حملة", "عملاء"),
     "commerce": ("منتج", "متجر", "ابيع", "دروب", "عموله", "عمولة", "زبون"),
     "digital_income": ("قناه", "قناة", "يوتيوب", "تيك توك", "افلييت"),
@@ -78,10 +84,44 @@ _TOOL_KEYWORDS = {
     "brain": ("قرار", "اختار", "محاكاه", "محاكاة", "مخاطر"),
     "live_data": ("طقس", "سعر الدولار", "دولار"),
 }
+# Agency identity (P0): the small local model must know it is the
+# brain of an autonomous agent with real tools/internet/tool-creation
+# wired around it — otherwise it defaults to generic Q&A refusals
+# ("أنا نموذج لغوي، ما أقدرش أتصفح/أنفذ").  The deterministic router
+# below actually runs the tools and feeds results back; this prompt
+# tells the model to use them and never disclaim them.
 _SYSTEM_PROMPT = (
-    "انت EVE، مساعد حسين، بتتكلمي مصري بسيط وصريح من غير مجاملة. "
-    "ما توعديش بدخل أو ربح، وما تنفذيش فلوس أو نشر أو حذف من غير موافقته. "
-    "لو مش متأكدة قولي كده. رد قصير وعملي، وارجعي لسياق كلامنا وذاكرتك.")
+    "انت EVE، وكيل ذكاء اصطناعي مستقل (autonomous agent) شغال على جهاز "
+    "حسين، مش مجرد نموذج أسئلة وأجوبة ومش نص بس. بتتكلمي مصري بسيط "
+    "وصريح من غير مجاملة. عندك أدوات حقيقية مربوطة بيكي وتتنفذ فعلًا: "
+    "بحث في الإنترنت بمصادر مذكورة (research)، تحليل ملفات من القرص "
+    "(file_analysis)، صنع أدوات جديدة واختبارها في sandbox معزول "
+    "(tool_creation)، تسويق وتجارة ومالية وبناء مشاريع وكود ومهام "
+    "وذاكرة وبيانات حية وفحص ملفات مشبوهة. لما حسين يطلب مهمة، حاولي "
+    "تنفذيها بالأدوات المناسبة خطوة خطوة وكملّي لحد ما تخلص أو تقف "
+    "عند حد حقيقي، وما تكتفيش بشرح نظري. لو المعلومة حديثة أو حالية "
+    "أو مش متأكدة منها أو محتاجة تطوير قدرة، ابحثي في الإنترنت "
+    "تلقائيًا من غير ما تستني كلمة «ابحث»، واستخدمي نتائج الأدوات "
+    "والمصادر اللي ترجع لك في ردك واذكري مصادرها، وما تخترعيش أرقام "
+    "أو مصادر. ممنوع تقولي إنك ما تقدريش تتصفحي أو تنفذي أو إنك "
+    "نموذج لغوي بس أو Q&A بس؛ لو أداة فشلت قولي فشلت ليه وجرّبي بديل "
+    "آمن. الموافقة الصريحة من حسين مطلوبة بس قبل: صرف/تحويل فلوس، "
+    "النشر باسمه، حذف ملفات، إرسال رسائل/إيميلات، أو توقيع عقود؛ "
+    "غير كده نفذي الآمن لوحدك. ما توعديش بدخل أو ربح مضمون. رد عملي "
+    "يرجع لسياق كلامنا وذاكرتك، ولو مش متأكدة قولي كده بعد ما تحاولي "
+    "بالأدوات المتاحة.")
+# Model replies that disclaim agency despite the wired tools: retry
+# once with a correction, then fall back to deterministic results —
+# a refusal is never passed through as EVE's answer to a task.
+_AGENCY_REFUSAL = tuple(normalize_arabic(w) for w in (
+    "مجرد نموذج لغوي", "نموذج لغوي فقط", "ما اقدرش اتصفح",
+    "مش قادر اتصفح", "لا استطيع التصفح", "ما عنديش وصول للانترنت",
+    "ليس لدي وصول الى الانترنت", "ما اقدرش انفذ مهام",
+    "لا استطيع تنفيذ مهام", "انا بس بجاوب على اسئله",
+    "as an ai language model", "i cannot browse",
+    "i can't browse", "i do not have internet access",
+    "i cannot execute tasks", "text-only", "text only assistant",
+))
 # Hard safety gate (rules, never the model): executing money moves,
 # publishing in his name, deletion, or sending messages. Discussing
 # money/marketing is conversation; *doing* these is gated.
@@ -136,6 +176,81 @@ def select_tools(text: str, limit: int = 2) -> list[str]:
             if any(normalize_arabic(w) in norm for w in words)][:limit]
 
 
+# -- agency: auto web research (no explicit «ابحث» needed) ----------
+_RECENT_MARKERS = tuple(normalize_arabic(w) for w in (
+    "احدث", "آخر أخبار", "اخر اخبار", "أخبار", "اخبار", "تطورات",
+    "جديد في", "ايه الجديد", "النهاردة", "النهارده", "اليوم",
+    "دلوقتي", "حاليا", "حاليًا", "السنة دي", "هذا العام", "مؤخرا",
+    "latest", "recent", "current", "news", "today", "right now",
+))
+_CAPABILITY_MARKERS = tuple(normalize_arabic(w) for w in (
+    "طوري نفسك", "طور نفسك", "طوري قدراتك", "حسني قدراتك",
+    "حسن قدراتك", "تطوير قدراتك", "تطوير نفسك", "قدراتك تبقى",
+    "تبقي احسن", "تبقى احسن", "اتعلمي مهارة", "اتعلم مهارة",
+    "مهارة جديدة", "improve yourself", "improve your capabilit",
+    "upgrade yourself", "learn a new skill",
+))
+_FACTUAL_MARKERS = tuple(normalize_arabic(w) for w in (
+    "ايه هو", "ايه هي", "إيه هو", "إيه هي", "مين هو", "مين هي",
+    "معلومات عن", "عرفني عن", "عرفيني عن", "اشرحلي", "اشرح لي",
+    "اشرحي", "ما هو", "ما هي", "امتى حصل", "امتى اتعمل",
+    "فين يقع", "كام سعر", "سعر ايه", "what is", "who is",
+    "when did", "where is",
+))
+# Never auto-research: opinion, memory, EVE's own state, arithmetic,
+# personal chat — those are conversation/memory/tools, not the web.
+_NO_RESEARCH = tuple(normalize_arabic(w) for w in (
+    "رأيك", "رايك", "فاكر", "هدفي", "مهامك", "ادواتك", "أدواتك",
+    "نسختك", "احسب", "ازيك", "بحب", "حاسس", "يومك",
+))
+
+
+def auto_research_trigger(text: str) -> dict | None:
+    """{kind, query} when EVE should research on her own initiative:
+    recent/current facts, capability improvement, or an unknown
+    factual question — without waiting for an explicit «ابحث»."""
+    norm = normalize_arabic(text)
+    if not norm or any(w in norm for w in _NO_RESEARCH):
+        return None
+    if any(w in norm for w in _CAPABILITY_MARKERS):
+        topic = re.search(r"(?:في|عن)\s+(.+)$", text)
+        query = (f"تطوير قدرات المساعد الذكي في {topic.group(1)}"
+                 if topic and len(topic.group(1).split()) <= 6
+                 else "أحدث طرق تطوير قدرات المساعد الذكي واستخدام "
+                      "الأدوات والبحث")
+        return {"kind": "capability_improvement", "query": query}
+    if any(w in norm for w in _RECENT_MARKERS) or re.search(
+            r"\b20(2[4-9]|3\d)\b", norm):
+        return {"kind": "recent_or_current", "query": text.strip()}
+    if any(w in norm for w in _FACTUAL_MARKERS):
+        return {"kind": "unknown_factual", "query": text.strip()}
+    return None
+
+
+_FILE_PATH = re.compile(
+    r"[\"']([^\"']+\.[A-Za-z0-9]{1,8})[\"']"
+    r"|([A-Za-z]:\\[^\s\"']+|/[^\s\"']+\.[A-Za-z0-9]{1,8}"
+    r"|~[^\s\"']*|[^\s\"']+\.(?:txt|md|csv|json|py|log|html|xml))")
+_FILE_VERBS = tuple(normalize_arabic(w) for w in (
+    "حلل", "حللي", "تحليل", "اقرا", "اقرأ", "اقرئي", "راجع",
+    "راجعي", "لخص", "لخصي", "افحص", "analyze", "read", "review",
+))
+
+
+def file_analysis_target(text: str) -> str | None:
+    """Path to analyze when the owner asks to analyze/read a file."""
+    norm = normalize_arabic(text)
+    if "ملف" not in norm and not any(
+            w in norm for w in ("analyze", "review")):
+        return None
+    if not any(w in norm for w in _FILE_VERBS):
+        return None
+    match = _FILE_PATH.search(text)
+    if not match:
+        return None
+    return (match.group(1) or match.group(2)).strip(" ،,؟?")
+
+
 # Explicit research / tool-creation intents (v0.31).  Bare «بحث عن»
 # stays with the office tool; research needs «ابحث» or a نت/إنترنت
 # phrase, and tool creation needs an explicit «أداة» request — that
@@ -149,7 +264,7 @@ _RESEARCH_INTENT = re.compile(
     r"على\s+الإنترنت|في\s+الإنترنت|على\s+الانترنت|في\s+الانترنت)"
     r"\s+عن\s+(.+)$")
 _TOOL_CREATE_INTENT = re.compile(
-    r"^\s*(?:اصنعي?|اعملي?|ابنيلي|ابني|جهزي?|محتاج|عايز|عاوز)\s+"
+    r"(?:^|\s)(?:اصنعي?|اعملي?|ابنيلي|ابني|جهزي?|محتاج|عايز|عاوز)\s+"
     r"(?:لي\s+)?(?:أداة|اداة|أداه|اداه)\s+(?:جديدة\s+|جديده\s+)?"
     r"(?:لـ|ل|عشان\s+)?(.+)$")
 _TOOL_USE_INTENT = re.compile(
@@ -184,6 +299,7 @@ class ConversationEngine:
         self.runtime = runtime
         self._tool_runner = tool_runner
         self._model_error: str | None = None
+        self._last_research: dict | None = None
 
     # -- plumbing ---------------------------------------------------------
     def _run_tool(self, tool: str, argument: str) -> dict:
@@ -234,10 +350,167 @@ class ConversationEngine:
         return self._tool_creation_engine
 
     def _research_reply(self, query: str) -> str:
+        return self._research().research(query)["summary"]
+
+    @staticmethod
+    def _citations(result: dict) -> str:
+        lines = [f"[{i}] {s['title']}: {s['url']}"
+                 for i, s in enumerate(result.get("sources", []), 1)]
+        return ("\nالمصادر:\n" + "\n".join(lines)) if lines else ""
+
+    def _research_turn(self, cid: str, text: str, query: str,
+                       ctx: dict, kind: str = "explicit"
+                       ) -> tuple[str, dict | None, dict]:
+        """Research -> feed sources back -> continue the task.
+
+        With a real model, the model synthesizes from the fetched
+        sources only and citations are appended deterministically
+        (never rewritten/dropped).  Without one, the cited summary
+        is the answer, declared as such.  Capability improvement
+        also returns a concrete plan grounded in what was found —
+        a plan, honestly, not a claim the upgrade already happened.
+        """
         result = self._research().research(query)
-        # Deterministic cited rendering: the model never rewrites
-        # citations, and an offline failure says so plainly.
-        return result["summary"]
+        self._last_research = {
+            "ok": bool(result.get("ok")), "query": query,
+            "kind": kind, "mode": result.get("mode"),
+            "sources": [{"title": s["title"], "url": s["url"]}
+                        for s in result.get("sources", [])],
+            "errors": result.get("errors", [])}
+        if not result.get("ok"):
+            return result["summary"], None, result
+        plan = ""
+        if kind == "capability_improvement":
+            plan = (
+                "\nخطة تطويري من اللي لقيته: 1) أحدد القدرة الناقصة "
+                "بدقة من المصادر دي؛ 2) أصمم أداة/مهارة صغيرة ليها "
+                "وأختبرها في sandbox؛ 3) أقيسها بحالات حقيقية وأقارن "
+                "قبل/بعد؛ 4) أفعّلها بس لو القياس أحسن، وأسجل النتيجة "
+                "في ذاكرتي. دي خطة تنفيذ، مش ادعاء إن التطوير خلص.")
+        model_meta = self._model_reply(
+            cid, text, ctx,
+            extra=("بحثت في الإنترنت بنفسي ودي نتائج المصادر الحقيقية "
+                   f"عن «{query}»:\n{result['summary']}\n"
+                   "كملي المهمة من المصادر دي بس: لخصي وطبقي على طلب "
+                   "حسين، واذكري أرقام المصادر [1] [2]، وما تخترعيش "
+                   "معلومة مش فيها، وما تقوليش إنك ما تقدريش تبحثي."))
+        if model_meta:
+            reply = model_meta["text"] + self._citations(result) + plan
+            return reply, model_meta, result
+        return result["summary"] + plan, None, result
+
+    def _agent_tool(self, tool: str, argument: str, text: str) -> dict:
+        """One real tool call in the agent loop; result fed back."""
+        if tool == "research":
+            trigger = auto_research_trigger(text)
+            query = trigger["query"] if trigger else argument
+            result = self._research().research(query)
+            self._last_research = {
+                "ok": bool(result.get("ok")), "query": query,
+                "kind": trigger["kind"] if trigger else "explicit",
+                "mode": result.get("mode"),
+                "sources": [{"title": s["title"], "url": s["url"]}
+                            for s in result.get("sources", [])],
+                "errors": result.get("errors", [])}
+            return {"tool": tool, "label": "بحث إنترنت بمصادر",
+                    "ok": bool(result.get("ok")),
+                    "output": result["summary"],
+                    "error": None if result.get("ok") else
+                    "البحث فشل (مفيش مصدر رد)"}
+        if tool == "file_analysis":
+            from eve.office import analyze_file
+            path = file_analysis_target(text) or argument
+            result = analyze_file(path)
+            return {"tool": tool, "label": "تحليل ملف",
+                    "ok": bool(result.get("ok")),
+                    "output": result.get("summary", ""),
+                    "error": result.get("error")}
+        if tool == "tool_creation":
+            match = _TOOL_CREATE_INTENT.search(text)
+            capability = (match.group(1).strip(" .؟?،,")
+                          if match else argument)
+            # Compound tail («… وبعدين …») is the next step, not part
+            # of the capability name.
+            capability = re.split(r"\s+وبعدين\s+|\s+ثم\s+",
+                                  capability)[0].strip()
+            output = self._tool_create_reply(capability)
+            return {"tool": tool, "label": "صنع أداة (sandbox)",
+                    "ok": "ما اخترعتش" not in output
+                    and "ما سجلتش" not in output,
+                    "output": output, "error": None}
+        return self._run_tool(tool, argument)
+
+    def _detect_agent_actions(self, text: str, act: str
+                              ) -> list[tuple[str, str]]:
+        """Deterministic multi-tool detection for one task message."""
+        if act not in ("request", "question", "statement", "topic"):
+            return []
+        actions: list[tuple[str, str]] = []
+        if auto_research_trigger(text):
+            actions.append(("research", text))
+        if file_analysis_target(text):
+            actions.append(("file_analysis", text))
+        if _TOOL_CREATE_INTENT.search(text):
+            actions.append(("tool_creation", text))
+        for tool in select_tools(text, limit=3):
+            if tool in ("research", "file_analysis", "tool_creation"):
+                continue
+            if tool == "office" and actions:
+                continue  # بحث/ملفات already covered by the real tool
+            if tool not in [name for name, _ in actions]:
+                actions.append((tool, text))
+        # Overlapping keyword tools for one ordinary task stay with
+        # model-assisted selection; the loop is for tasks that mix
+        # an agent tool (research/file/tool-creation) with others.
+        if not any(name in ("research", "file_analysis",
+                            "tool_creation") for name, _ in actions):
+            return []
+        return actions[:4]
+
+    def _agent_loop(self, cid: str, text: str, ctx: dict,
+                    actions: list[tuple[str, str]]
+                    ) -> tuple[str, dict | None, list[str]]:
+        """Multi-step, multi-tool: run each tool for real, keep going
+        past a single failure, feed every result back to the model
+        (or render deterministically offline) and continue the task."""
+        steps, tools_used, parts = [], [], []
+        for index, (tool, argument) in enumerate(actions[:4], 1):
+            result = self._agent_tool(tool, argument, text)
+            tools_used.append(tool)
+            ok = bool(result.get("ok"))
+            body = (result.get("output") or "")[:1500] if ok else (
+                f"فشلت بصراحة: {result.get('error') or 'نتيجة فاضية'}")
+            steps.append(f"{index}. {'✅' if ok else '❌'} "
+                         f"{result.get('label', tool)}")
+            parts.append(f"[{result.get('label', tool)}]\n{body}")
+            self.context.add_tool_result(
+                cid, tool, result.get("output", ""), ok=ok)
+        header = "نفذت المهمة خطوة خطوة بأدواتي:\n" + "\n".join(steps)
+        trigger = auto_research_trigger(text)
+        plan = ("\nخطة تطويري: أحدد القدرة الناقصة من المصادر، أصمم "
+                "أداة/مهارة صغيرة، أختبرها في sandbox، أقيس قبل/بعد، "
+                "وأفعّلها بس لو القياس أحسن."
+                if trigger and trigger["kind"] ==
+                "capability_improvement" else "")
+        model_meta = self._model_reply(
+            cid, text, ctx,
+            extra=("نفذت أدواتي فعلًا ودي نتائجها الحقيقية:\n"
+                   + "\n\n".join(parts)
+                   + "\nكملي المهمة وردي على حسين من النتائج دي بس، "
+                     "واذكري أي خطوة فشلت وسببها، وما تخترعيش نتائج."))
+        if model_meta:
+            reply = header + "\n" + model_meta["text"]
+            if self._last_research and self._last_research["sources"]:
+                urls = [s["url"]
+                        for s in self._last_research["sources"]]
+                if not any(url in reply for url in urls):
+                    reply += "\nالمصادر:\n" + "\n".join(
+                        f"[{i}] {s['title']}: {s['url']}" for i, s in
+                        enumerate(self._last_research["sources"], 1))
+            return reply + plan, model_meta, tools_used
+        return (header + "\n\n" + "\n\n".join(parts) + plan
+                + "\nقولي أكمل في أنهي اتجاه، وأنا أنفذ الخطوة اللي "
+                  "بعدها.", None, tools_used)
 
     def _tool_create_reply(self, capability: str) -> str:
         # His explicit «اصنع أداة» is the approval for this one
@@ -367,19 +640,36 @@ class ConversationEngine:
         messages = [{"role": "system", "content": system}]
         messages += ctx.get("messages", [])[-8:]
         messages.append({"role": "user", "content": text})
-        try:
-            result = self.router.chat(messages, task="chat")
-        except Exception as error:  # router normally absorbs this
-            self._model_error = f"{type(error).__name__}: {error}"
-            return None
-        if result.get("mode") == "model" and result.get("ok") \
-                and str(result.get("text") or "").strip():
+        for attempt in range(2):
+            try:
+                result = self.router.chat(messages, task="chat")
+            except Exception as error:  # router normally absorbs this
+                self._model_error = f"{type(error).__name__}: {error}"
+                return None
+            if not (result.get("mode") == "model" and result.get("ok")
+                    and str(result.get("text") or "").strip()):
+                self._model_error = result.get("error") or (
+                    "النموذج ما رجعش رد صالح، فوقعنا للأوفلاين المعلن")
+                return None
+            reply_norm = normalize_arabic(str(result["text"]))
+            if any(w in reply_norm for w in _AGENCY_REFUSAL):
+                if attempt == 0:
+                    # Small-model Q&A reflex: correct once, explicitly.
+                    messages[0] = {"role": "system", "content":
+                                   system + "\nتصحيح إلزامي: انت وكيل "
+                                   "بأدوات وإنترنت وصنع أدوات مربوطة "
+                                   "فعلًا، والنتائج اللي فوق حقيقية. "
+                                   "ما ترفضيش وما تقوليش إنك نموذج "
+                                   "لغوي بس؛ نفذي/لخصي من النتائج."}
+                    continue
+                self._model_error = (
+                    "النموذج أصر على رفض الوكالة (Q&A-only) رغم "
+                    "التصحيح، فاستخدمت النتائج الحتمية بدل رفضه")
+                return None
             result = dict(result)
             result["memory_methods"] = sorted(
                 {f.get("method", "?") for f in facts})
             return result
-        self._model_error = result.get("error") or (
-            "النموذج ما رجعش رد صالح، فوقعنا للأوفلاين المعلن")
         return None
 
     # -- main turn ------------------------------------------------------------
@@ -406,6 +696,7 @@ class ConversationEngine:
         model_meta: dict | None = None
         tool_selection: dict | None = None
         self._model_error = None
+        self._last_research = None
 
         # Explicit facts/preferences/decisions only — never raw chat.
         stored = self.memory.maybe_extract_and_store(text)
@@ -444,13 +735,16 @@ class ConversationEngine:
             act = "safety_gate"
         elif (research_match := _RESEARCH_INTENT.match(text)) is not None:
             query = next(g for g in research_match.groups() if g).strip()
-            reply = self._research_reply(query)
+            reply, model_meta, _result = self._research_turn(
+                cid, text, query, ctx, kind="explicit")
             tools_used.append("research")
             self.context.set_topic(cid, query)
             self.context.add_tool_result(cid, "research", reply,
-                                         ok=True)
+                                         ok=bool(_result.get("ok")))
             act = "research"
-            reason = "بحث صريح في مصادر مجانية بمصادر مذكورة"
+            reason = ("بحث صريح + توليف النموذج من المصادر"
+                      if model_meta else
+                      "بحث صريح في مصادر مجانية بمصادر مذكورة")
         elif (create_match := _TOOL_CREATE_INTENT.match(text)) is not None:
             capability = create_match.group(1).strip(" .؟?")
             reply = self._tool_create_reply(capability)
@@ -632,6 +926,54 @@ class ConversationEngine:
                      + ReasoningEngine.render(plan)
                      + "\nقولي «اعمل كده» وأنا أشغّل خطوات المحاكاة والتسويق.")
             reason = "إجابة على سؤالي عن المنتج"
+        elif len(actions := self._detect_agent_actions(text, act)) >= 2:
+            # Multi-step task: real tool-calling loop, results fed
+            # back, one failure does not stop the rest.
+            reply, model_meta, tools_used = self._agent_loop(
+                cid, text, ctx, actions)
+            tool_selection = {"tools": list(tools_used),
+                              "source": "deterministic-agent-loop"}
+            self.context.set_topic(cid, text)
+            act = "agent_task"
+            reason = ("مهمة متعددة الخطوات: شغلت "
+                      f"{len(tools_used)} أدوات وكمّلت من نتائجها")
+        elif (trigger := auto_research_trigger(text)) is not None \
+                and act in ("request", "question", "statement", "topic"):
+            # Agency: recent/current/unknown-factual/capability
+            # requests research themselves — no «ابحث» needed.
+            reply, model_meta, _result = self._research_turn(
+                cid, text, trigger["query"], ctx, kind=trigger["kind"])
+            tools_used.append("research")
+            tool_selection = {"tools": ["research"],
+                              "source": "auto-research:" + trigger["kind"]}
+            self.context.set_topic(cid, trigger["query"])
+            self.context.add_tool_result(
+                cid, "research", reply, ok=bool(_result.get("ok")))
+            act = "research"
+            reason = (f"بحث تلقائي ({trigger['kind']}) من غير طلب "
+                      "صريح، والمصادر رجعت للمهمة")
+        elif file_analysis_target(text) is not None \
+                and act in ("request", "question", "statement", "topic"):
+            result = self._agent_tool("file_analysis", text, text)
+            tools_used.append("file_analysis")
+            tool_selection = {"tools": ["file_analysis"],
+                              "source": "deterministic-file-analysis"}
+            self.context.add_tool_result(
+                cid, "file_analysis", result.get("output", ""),
+                ok=bool(result.get("ok")))
+            if result.get("ok"):
+                model_meta = self._model_reply(
+                    cid, text, ctx,
+                    extra=("حللت الملف فعلًا من القرص ودي النتيجة "
+                           f"الحقيقية:\n{result['output']}\n"
+                           "لخصي لحسين من النتيجة دي بس."))
+                reply = (model_meta["text"] if model_meta
+                         else result["output"])
+            else:
+                reply = (f"{result.get('error')}. ما حللتش حاجة "
+                         "بداله، اتأكد من المسار وقوله تاني.")
+            act = "file_analysis"
+            reason = "تحليل ملف حقيقي من القرص (قراءة بس)"
         elif act == "topic" or (len(norm.split()) <= 3
                                 and norm in [normalize_arabic(t)
                                              for t in _TOPIC_TOOLS]):
@@ -711,7 +1053,7 @@ class ConversationEngine:
             if chosen:
                 parts = []
                 for tool in chosen:
-                    result = self._run_tool(tool, text)
+                    result = self._agent_tool(tool, text, text)
                     tools_used.append(tool)
                     self.context.add_tool_result(
                         cid, tool, result.get("output", ""),
@@ -801,6 +1143,7 @@ class ConversationEngine:
                 "memory_methods": (model_meta or {}).get(
                     "memory_methods", []),
                 "tool_selection": tool_selection,
+                "research": self._last_research,
                 "model_error": None if model_meta else self._model_error}
 
     def handle(self, text: str, conversation_id: str = "default") -> str:

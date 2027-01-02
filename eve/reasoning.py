@@ -43,12 +43,17 @@ _FALLBACK_TOOLS = frozenset({
 })
 
 
+# Agent tools wired in eve.conversation (not sidebar tools): the
+# model may select them and the conversation loop really runs them.
+AGENT_TOOLS = frozenset({"research", "file_analysis", "tool_creation"})
+
+
 def known_tools() -> frozenset:
     try:
         from eve.orchestrator import TOOLS
-        return frozenset(TOOLS)
+        return frozenset(TOOLS) | AGENT_TOOLS
     except Exception:
-        return _FALLBACK_TOOLS
+        return _FALLBACK_TOOLS | AGENT_TOOLS
 
 
 def is_sensitive(text: str) -> bool:
@@ -154,7 +159,10 @@ class ReasoningEngine:
         if not self._model_available() or limit == 0:
             return {"tools": fallback, "source": "keyword-offline"}
         prompt = (
-            "اختار الأدوات المناسبة لطلب حسين، JSON فقط من غير شرح: "
+            "انت EVE وكيل مستقل بأدوات حقيقية وإنترنت وصنع أدوات، "
+            "مش Q&A بس. اختار الأدوات المناسبة لطلب حسين عشان تتنفذ "
+            "فعلًا، ولو المعلومة حديثة/حالية/مش مؤكدة اختار research "
+            "تلقائيًا. JSON فقط من غير شرح: "
             '["marketing"] أو [] لو ده كلام عام مش محتاج أداة. '
             f"بحد أقصى {limit} أداة من دول بس: "
             f"{', '.join(sorted(known_tools()))}. الطلب: {text}")
@@ -233,7 +241,9 @@ class ReasoningEngine:
             return None
         tools = sorted(known_tools())
         prompt = (
-            "قسّم الهدف لخطوات JSON فقط، من غير شرح: "
+            "انت EVE وكيل مستقل بأدوات وإنترنت وصنع أدوات؛ قسّم الهدف "
+            "لخطوات تنفيذ حقيقية بالأدوات، والموافقة بس لفلوس/نشر/حذف/"
+            "إرسال/عقود. JSON فقط، من غير شرح: "
             '[{"action": "...", "tool": "marketing", '
             '"needs_approval": false}] '
             f"الأدوات المتاحة: {', '.join(tools)}. "

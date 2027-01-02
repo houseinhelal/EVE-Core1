@@ -591,3 +591,46 @@ def ollama_chat(prompt: str, history: list | None = None,
         return None
     text = str(data.get("response") or "").strip()
     return text or None
+
+
+_BRAIN_KEYWORDS = {
+    "commerce": ("منتج", "بيع", "زبون", "عميل", "سوق", "سعر"),
+    "marketing": ("اعلان", "إعلان", "تسويق", "محتوي", "محتوى", "حمله", "حملة"),
+    "digital_income": ("قناه", "قناة", "يوتيوب", "تيك توك", "افلييت", "عموله", "عمولة"),
+    "finance": ("فلوس", "قرض", "ادخار", "ميزانيه", "ميزانية", "دين"),
+    "builder": ("برنامج", "موقع", "تطبيق", "مشروع", "ابني", "ابنيلي"),
+    "fields": ("حمايه", "حماية", "هاكر", "فيزياء", "هندسه", "هندسة"),
+    "antivirus": ("فيروس", "ملف مشبوه"),
+    "office": ("بحث", "ملفات", "حسابات", "محاسبه", "محاسبة"),
+    "life_fields": ("صحه", "صحة", "وزن", "قانون", "عقد", "مذاكره", "مذاكرة"),
+    "missions": ("مهمه", "مهمة", "عاده", "عادة", "اتعلم", "أتعلم"),
+    "brain": ("قرار", "اختار", "محاكاه", "محاكاة", "مخاطر"),
+}
+
+
+def brain_respond(text: str, runtime=None) -> str:
+    """The brain answers first and uses its tools under its hand.
+
+    Every message reaches the brain: it picks the relevant tools,
+    runs them, and answers conversationally with their real output.
+    Unknown topics get an honest brain reply with a concrete next
+    step, never a dead-end template.
+    """
+    norm = normalize_arabic(text)
+    chosen = [tool for tool, words in _BRAIN_KEYWORDS.items()
+              if any(w in norm for w in words)][:2]
+    if chosen:
+        parts = []
+        for tool in chosen:
+            result = run_tool(tool, runtime=runtime, argument=text)
+            if result["ok"]:
+                parts.append(f"[{result['label']}]\n{result['output']}")
+            else:
+                parts.append(f"أداة {result['label']} عطلانة بصراحة: {result['error']}")
+        return ("سمعتك يا حسين، وشغلت أدواتي على طلبك:\n\n"
+                + "\n\n".join(parts)
+                + "\n\nقولي أكمل في أنهي اتجاه، وأنا أنفذ خطوة بخطوة.")
+    return (f"سمعتك يا حسين: «{text}». دي مش محتاجة أداة معينة من أدواتي، "
+            "فخليني أرد عليك كمخ: قولي الهدف اللي عايز توصله من الكلام ده، "
+            "وأنا أقسّمه لخطوات وأشغل الأدوات المناسبة وأحاكي النتيجة قبل التنفيذ. "
+            "ولو عايز تبدأ فورًا، قولي «اعملي خطة» وبعدها هدفك.")

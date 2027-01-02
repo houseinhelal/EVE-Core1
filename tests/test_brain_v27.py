@@ -221,7 +221,7 @@ class OllamaTests(unittest.TestCase):
         rt = ColonyRuntime(":memory:")
         try:
             with mock.patch.dict(os.environ, {"EVE_OLLAMA": "0"}):
-                self.assertIn("مش فاهمة", rt.handle("كلام مش مفهوم خالص"))
+                self.assertIn("سمعتك يا حسين", rt.handle("كلام مش مفهوم خالص"))
             with mock.patch("eve.orchestrator.ollama_status",
                             return_value={"available": True,
                                           "model": "llama3.2:3b",

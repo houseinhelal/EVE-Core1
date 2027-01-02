@@ -20,3 +20,12 @@ class CommandTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConversationTests(unittest.TestCase):
+    def test_short_replies_understood(self):
+        r = ColonyRuntime(db_path=":memory:")
+        self.assertIn("موافقتك وصلت", r.handle("موافق"))
+        self.assertIn("سليمة", r.handle("اصلاح"))
+        self.assertIn("مفيش فلوس سريعة", r.handle("عايز فلوس"))
+        self.assertIn("خطوة واحدة", r.handle("اعمل ايه"))

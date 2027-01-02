@@ -248,9 +248,8 @@ class ColonyRuntime:
                 local = self._ollama_reply(line)
                 if local:
                     return local
-                return ("سجلتها في ذاكرتي، بس بصراحة مش فاهمة قصدك "
-                        "بالظبط. جرب تقولها كطلب واضح، زي: فكرني بكذا، "
-                        "أو ايه مهامي، أو احسب كذا، أو ابني لي موقع.")
+                from eve.orchestrator import brain_respond
+                return brain_respond(line, runtime=self)
             return result.response
         self.stats.blocked += 1
         return ("الناقد وقف الطلب ده لأنه تنفيذ خارجي غير محكوم. "

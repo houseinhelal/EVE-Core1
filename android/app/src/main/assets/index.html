@@ -1,48 +1,312 @@
 <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EVE</title><style>
-body{margin:0;font-family:sans-serif;background:radial-gradient(circle at 50% 20%,#1d4e6b,#081c2c 75%);color:#f4f1ea;min-height:100vh}
-header{text-align:center;padding:22px 16px 6px}
-.core{width:86px;height:86px;margin:auto;border-radius:50%;background:radial-gradient(circle,#ffd9a0,#e0a458);color:#0f2a3d;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;box-shadow:0 0 45px #e0a45888}
-h1{font-size:19px;margin:12px 0 2px}.sub{color:#9db4c4;font-size:13px}
-#chat{padding:14px;display:flex;flex-direction:column;gap:9px}
-.msg{background:#173d57;border-radius:14px;padding:11px 13px;line-height:1.7;font-size:15px}
+*{box-sizing:border-box}
+body{margin:0;font-family:sans-serif;background:radial-gradient(circle at 50% 15%,#1d4e6b,#081c2c 75%);color:#f4f1ea;min-height:100vh;display:flex;flex-direction:column}
+header{text-align:center;padding:20px 16px 4px}
+.core{width:82px;height:82px;margin:auto;border-radius:50%;background:radial-gradient(circle,#ffd9a0,#e0a458);color:#0f2a3d;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;box-shadow:0 0 45px #e0a45888;animation:pulse 2.6s infinite}
+@keyframes pulse{50%{box-shadow:0 0 65px #e0a458cc}}
+h1{font-size:19px;margin:10px 0 2px}.sub{color:#9db4c4;font-size:13px;line-height:1.7}
+#banner{margin:12px 14px 0;padding:10px 14px;border-radius:12px;font-size:13.5px;line-height:1.7;background:#173d57;border:1px solid #e0a45855}
+#banner.ok{border-color:#4caf7d88}#banner.bad{border-color:#e0585888}
+.card{margin:14px;padding:16px;background:#0b2438cc;border:1px solid #e0a45833;border-radius:16px;line-height:1.8}
+.card h2{font-size:16px;margin:0 0 6px;color:#e0a458}
+.card p{margin:4px 0 10px;font-size:14px;color:#cfe0ea}
+.card label{display:block;font-size:13px;color:#9db4c4;margin:10px 0 4px}
+.card input{width:100%;border:0;border-radius:10px;padding:12px 14px;font-size:16px;direction:ltr;text-align:left}
+.card button,.bar button{background:#e0a458;border:0;border-radius:999px;padding:12px 20px;font-weight:800;color:#0f2a3d;font-size:15px;margin-top:14px;width:100%}
+.card button:disabled,.bar button:disabled{opacity:.5}
+#chat{flex:1;padding:14px;display:flex;flex-direction:column;gap:9px}
+.msg{background:#173d57;border-radius:14px;padding:11px 13px;line-height:1.75;font-size:15px;max-width:88%;white-space:pre-wrap;word-break:break-word}
 .me{background:#e0a458;color:#0f2a3d;align-self:flex-start}
+.state{display:block;font-size:11.5px;opacity:.75;margin-top:4px}
 .quick{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px}
 .quick button{background:#173d57;color:#f4f1ea;border:1px solid #e0a45855;border-radius:999px;padding:8px 13px;font-size:13px}
-.bar{display:flex;gap:8px;padding:14px;position:sticky;bottom:0;background:#081c2ccc}
-.bar input{flex:1;border:0;border-radius:999px;padding:12px 15px;font-size:15px}
-.bar button{background:#e0a458;border:0;border-radius:999px;padding:12px 18px;font-weight:700;color:#0f2a3d}
+.bar{display:flex;gap:8px;padding:14px;position:sticky;bottom:0;background:#081c2cee}
+.bar input{flex:1;border:0;border-radius:999px;padding:12px 15px;font-size:15px;min-width:0}
+.bar button{width:auto;margin:0;padding:12px 18px}
+.foot{padding:0 14px 14px;display:flex;gap:8px;justify-content:center}
+.foot button{background:none;border:1px solid #ffffff33;color:#9db4c4;border-radius:999px;padding:7px 14px;font-size:12.5px}
+.hidden{display:none!important}
 </style></head><body>
 <header><div class="core">EVE</div><h1>EVE على موبايلك يا حسين</h1>
-<div class="sub">نسخة خفيفة شغالة لوحدها • العقل الكامل على الكمبيوتر</div></header>
+<div class="sub">الموبايل واجهة بس — العقل الواحد على الكمبيوتر<br>مفيش ردود من الموبايل نفسه، كل رد جاي من EVE على الكمبيوتر</div></header>
+
+<div id="banner">بفحص الاتصال…</div>
+
+<section id="pairCard" class="card hidden">
+<h2>ربط الموبايل بـEVE على الكمبيوتر</h2>
+<p>١) شغّل EVE على الكمبيوتر وافتح «ربط الموبايل» عشان يظهر كود الربط وعنوان الكمبيوتر.<br>
+٢) الموبايل والكمبيوتر لازم يكونوا على نفس شبكة الواي فاي.<br>
+٣) اكتب العنوان والكود هنا. الكود بيشتغل مرة واحدة وبيخلص بعد ٥ دقايق.</p>
+<label for="server">عنوان الكمبيوتر (مثال: 192.168.1.5:8767)</label>
+<input id="server" inputmode="url" autocomplete="off" placeholder="192.168.1.5:8767">
+<label for="code">كود الربط (مثال: ABCD-EFGH)</label>
+<input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH">
+<button id="pairBtn">اربط الموبايل</button>
+<p id="pairError" class="hidden" style="color:#ff9d9d"></p>
+</section>
+
 <div id="chat"></div>
-<div class="quick">
-<button onclick="ask('ايه مهامي')">ايه مهامي</button>
-<button onclick="ask('فكرني اشتري كشكول')">فكرني بحاجة</button>
-<button onclick="ask('اختار بين الشغل ولا الدراسة')">ساعديني أقرر</button>
-<button onclick="ask('طقس القاهرة')">طقس القاهرة</button>
-<button onclick="ask('الدولار بكام')">الدولار بكام</button>
+
+<div id="quick" class="quick hidden">
+<button data-msg="ايه مهامي">ايه مهامي</button>
+<button data-msg="اعملي خطة لهدفي">اعملي خطة لهدفي</button>
+<button data-msg="طقس القاهرة">طقس القاهرة</button>
+<button data-msg="الدولار بكام">الدولار بكام</button>
+<button data-msg="افحصي كل الأدوات">افحصي كل الأدوات</button>
 </div>
-<div class="bar"><input id="in" placeholder="كلم EVE بالمصري…">
-<button onclick="send()">نفذي</button></div>
+
+<div id="bar" class="bar hidden">
+<input id="in" placeholder="كلم EVE بالمصري…">
+<button id="sendBtn">ابعت</button>
+</div>
+
+<div class="foot">
+<button id="syncBtn" class="hidden">زامن الرسايل المستنية</button>
+<button id="unpairBtn" class="hidden">فك الربط</button>
+</div>
+
 <script>
-const chat=document.getElementById('chat');
-let tasks=JSON.parse(localStorage.getItem('eve_tasks')||'[]');
-function add(t,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=t;chat.appendChild(d);window.scrollTo(0,document.body.scrollHeight)}
-add('أهلًا يا حسين، أنا EVE وسامعاك. دي نسختي الخفيفة على الموبايل: مهام وقرارات وبيانات حية. عايز تبدأ بإيه؟');
-async function reply(t){
- if(t.includes('فكرني')){const task=t.replace('فكرني','').trim()||'مهمة';tasks.push(task);localStorage.setItem('eve_tasks',JSON.stringify(tasks));return 'اتسجلت المهمة: '+task+' — هتلاقيها لما تسألني ايه مهامي.'}
- if(t.includes('مهامي'))return tasks.length?('مهامك: '+tasks.join(' • ')):'لسه مفيش مهام. قولي فكرني بـ… وأنا أسجلها.';
- if(t.includes('اختار')||t.includes('أقرر')||t.includes('اقرر'))return 'محاكاة سريعة: الاختيارين قريبين من بعض. اللي هيحسمها هو هدفك الأهم دلوقتي ووقتك الحقيقي، مش الحماس. قولي هدفك وأنا أرجح لك بصراحة. دي محاكاة، مش وعد.';
- if(t.includes('طقس')){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.24&current=temperature_2m');const j=await r.json();return 'حرارة القاهرة دلوقتي '+j.current.temperature_2m+' درجة. المصدر Open-Meteo.'}catch(e){return 'مش قادرة أوصل لبيانات الطقس دلوقتي، غالبًا مفيش نت.'}}
- if(t.includes('دولار')){try{const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();return 'الدولار = '+j.rates.EGP.toFixed(2)+' جنيه تقريبًا. المصدر open.er-api.'}catch(e){return 'مش قادرة أوصل لسعر الدولار دلوقتي، غالبًا مفيش نت.'}}
- if(['موافق','تمام','ايوه','ماشي'].includes(t.trim()))return 'تمام يا حسين، موافقتك وصلت. قولي ننفذ إيه دلوقتي؟';
- if(t.includes('اصلاح')||t.includes('صلح'))return 'فحصت نفسي: النسخة الخفيفة شغالة. لو حاجة معينة مش شغالة، قولي اسمها.';
- if(t.includes('فلوس')||t.includes('اكسب')||t.includes('متجر'))return 'بصراحة: مفيش فلوس سريعة مضمونة، بس فيه طريق حقيقي بنيتش واحد ومحاكاة قبل الصرف. العقل الكامل على الكمبيوتر يجهز الخطة.';
- if(t.includes('سلام')||t.includes('اهلا')||t.includes('أهلا'))return 'أهلًا يا حسين. أنا صاحية. تحب مهام ولا قرار ولا معلومة حية؟';
- return 'سمعتك يا حسين: «'+t+'». قولي الهدف اللي عايز توصله، وأنا أقسّمه لخطوات وأشغل أدواتي. أو جرّب: ايه مهامي.';
+"use strict";
+/* Thin client ONLY: no brain, no template replies on the phone.
+   Every EVE reply comes from the central API on the PC. When the PC
+   is unreachable, messages queue locally and say so honestly. */
+var CONV = "main";
+var LS_CONN = "eve_central_conn", LS_QUEUE = "eve_central_queue";
+var chatEl = document.getElementById("chat");
+var banner = document.getElementById("banner");
+var rendered = {};
+var pendingBubbles = {};
+var syncing = false;
+
+function loadConn(){ try { return JSON.parse(localStorage.getItem(LS_CONN) || "null"); } catch(e){ return null; } }
+function saveConn(c){ if(c) localStorage.setItem(LS_CONN, JSON.stringify(c)); else localStorage.removeItem(LS_CONN); }
+function loadQueue(){ try { var q = JSON.parse(localStorage.getItem(LS_QUEUE) || "[]"); return Array.isArray(q) ? q : []; } catch(e){ return []; } }
+function saveQueue(q){ localStorage.setItem(LS_QUEUE, JSON.stringify(q)); updateSyncBtn(); }
+function setBanner(text, kind){ banner.textContent = text; banner.className = kind || ""; }
+function addBubble(text, me, stateText){
+  var d = document.createElement("div");
+  d.className = "msg" + (me ? " me" : "");
+  var body = document.createElement("span");
+  body.textContent = text;
+  d.appendChild(body);
+  var state = null;
+  if (stateText !== undefined){
+    state = document.createElement("span");
+    state.className = "state"; state.textContent = stateText;
+    d.appendChild(state);
+  }
+  chatEl.appendChild(d);
+  window.scrollTo(0, document.body.scrollHeight);
+  return state;
 }
-async function ask(t){add(t,true);add(await reply(t))}
-function send(){const i=document.getElementById('in');if(i.value.trim()){ask(i.value.trim());i.value=''}}
+function newMsgId(){
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return "m" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+}
+function normalizeBase(raw){
+  var v = (raw || "").trim().replace(/\/+$/, "");
+  if (!v) return null;
+  if (!/^https?:\/\//i.test(v)) v = "http://" + v;
+  try {
+    var u = new URL(v);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return u.origin;
+  } catch(e){ return null; }
+}
+function api(path, options){
+  var conn = loadConn();
+  var base = (options && options.base) || (conn && conn.base);
+  if (!base) return Promise.reject(new Error("unpaired"));
+  var headers = {"Content-Type": "application/json"};
+  var token = (options && options.token) || (conn && conn.token);
+  if (token) headers["Authorization"] = "Bearer " + token;
+  var ctrl = ("AbortController" in window) ? new AbortController() : null;
+  var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 10000) : null;
+  return fetch(base + path, {
+    method: (options && options.method) || "GET",
+    headers: headers,
+    body: options && options.body ? JSON.stringify(options.body) : undefined,
+    signal: ctrl ? ctrl.signal : undefined
+  }).then(function(r){
+    if (timer) clearTimeout(timer);
+    return r.json().catch(function(){ return {}; }).then(function(j){
+      return {status: r.status, json: j};
+    });
+  }, function(err){ if (timer) clearTimeout(timer); throw err; });
+}
+function showPairedUI(paired){
+  document.getElementById("pairCard").classList.toggle("hidden", paired);
+  document.getElementById("quick").classList.toggle("hidden", !paired);
+  document.getElementById("bar").classList.toggle("hidden", !paired);
+  document.getElementById("unpairBtn").classList.toggle("hidden", !paired);
+  updateSyncBtn();
+}
+function updateSyncBtn(){
+  var q = loadQueue();
+  var btn = document.getElementById("syncBtn");
+  btn.classList.toggle("hidden", !(loadConn() && q.length));
+  btn.textContent = "زامن الرسايل المستنية (" + q.length + ")";
+}
+function queueMessage(item){
+  var q = loadQueue();
+  if (!q.some(function(x){ return x.client_msg_id === item.client_msg_id; })){
+    q.push(item); saveQueue(q);
+  }
+}
+function dequeue(id){ saveQueue(loadQueue().filter(function(x){ return x.client_msg_id !== id; })); }
+function markState(id, text){ if (pendingBubbles[id]) pendingBubbles[id].textContent = text; }
+function renderExchange(item, reply){
+  if (rendered[item.client_msg_id]) return;
+  rendered[item.client_msg_id] = true;
+  if (!pendingBubbles[item.client_msg_id]) addBubble(item.message, true);
+  markState(item.client_msg_id, "وصلت ✓");
+  delete pendingBubbles[item.client_msg_id];
+  addBubble(reply, false);
+}
+function sendMessage(text){
+  text = (text || "").trim();
+  if (!text) return;
+  if (!loadConn()){
+    setBanner("الموبايل مش مربوط لسه. اربطه بـEVE على الكمبيوتر الأول — من غير الربط مفيش ردود، ومش هخترع رد من عندي.", "bad");
+    return;
+  }
+  var item = {conversation_id: CONV, message: text, client_msg_id: newMsgId()};
+  pendingBubbles[item.client_msg_id] = addBubble(text, true, "بتبعت للكمبيوتر…");
+  api("/api/chat", {method: "POST", body: item}).then(function(res){
+    if (res.status === 200 && res.json.reply !== undefined){
+      renderExchange(item, res.json.reply);
+      setBanner("متصلة بـEVE على الكمبيوتر ✓", "ok");
+    } else if (res.status === 401 || res.status === 403){
+      queueMessage(item);
+      markState(item.client_msg_id, "مستنية — الربط مش مقبول، اربط من جديد");
+      setBanner("الكمبيوتر رفض الربط الحالي (يمكن اتلغى من الكمبيوتر). رسالتك محفوظة ومستنية، اربط الموبايل من جديد وهتتبعت.", "bad");
+      showPairedUI(false);
+    } else {
+      markState(item.client_msg_id, "ما اتبعتتش: " + (res.json.message || ("خطأ " + res.status)));
+    }
+  }).catch(function(){
+    queueMessage(item);
+    markState(item.client_msg_id, "مستنية — هتتبعت لما الكمبيوتر يبقى متاح");
+    setBanner("مش قادرة أوصل لـEVE على الكمبيوتر دلوقتي. رسالتك محفوظة على الموبايل وهتتزامن لوحدها أول ما الكمبيوتر يرد — ومفيش رد لحد ما توصل فعلًا.", "bad");
+  });
+}
+function syncQueue(){
+  var q = loadQueue();
+  if (syncing || !q.length || !loadConn()) return Promise.resolve();
+  syncing = true;
+  return api("/api/sync", {method: "POST", body: {messages: q.slice(0, 50)}})
+    .then(function(res){
+      if (res.status === 200 && Array.isArray(res.json.results)){
+        res.json.results.forEach(function(r, i){
+          var item = q[i];
+          dequeue(item.client_msg_id);
+          if (r.ok) renderExchange(item, r.reply);
+          else markState(item.client_msg_id, "ما اتبعتتش: " + (r.message || r.error || "خطأ"));
+        });
+        setBanner("متصلة بـEVE على الكمبيوتر ✓" + (loadQueue().length ? " — ولسه فيه رسايل مستنية هتكمل مزامنة." : ""), "ok");
+      } else if (res.status === 401 || res.status === 403){
+        setBanner("الربط مش مقبول من الكمبيوتر. الرسايل المستنية محفوظة، اربط من جديد وهتتزامن.", "bad");
+        showPairedUI(false);
+      }
+    })
+    .catch(function(){})
+    .then(function(){
+      syncing = false; updateSyncBtn();
+      if (loadQueue().length && loadConn()) return syncQueue();
+    });
+}
+function loadHistory(){
+  return api("/api/history?conversation_id=" + encodeURIComponent(CONV))
+    .then(function(res){
+      if (res.status === 200 && Array.isArray(res.json.messages)){
+        res.json.messages.forEach(function(m){
+          renderExchange({client_msg_id: m.client_msg_id, message: m.message}, m.reply);
+        });
+        setBanner("متصلة بـEVE على الكمبيوتر ✓", "ok");
+        return true;
+      }
+      if (res.status === 401 || res.status === 403){
+        setBanner("الربط الحالي مش مقبول من الكمبيوتر. اربط الموبايل من جديد.", "bad");
+        showPairedUI(false);
+      }
+      return false;
+    })
+    .catch(function(){
+      setBanner("مش قادرة أوصل لـEVE على الكمبيوتر. اتأكد إن EVE شغالة على الكمبيوتر، وإن الموبايل والكمبيوتر على نفس الواي فاي، وإن العنوان صح. أي رسالة هتكتبها هتتحفظ وتتزامن لما الاتصال يرجع.", "bad");
+      return false;
+    });
+}
+function renderQueued(){
+  loadQueue().forEach(function(item){
+    if (!rendered[item.client_msg_id] && !pendingBubbles[item.client_msg_id]){
+      pendingBubbles[item.client_msg_id] =
+        addBubble(item.message, true, "مستنية — هتتبعت لما الكمبيوتر يبقى متاح");
+    }
+  });
+}
+function pair(){
+  var base = normalizeBase(document.getElementById("server").value);
+  var code = document.getElementById("code").value.trim();
+  var err = document.getElementById("pairError");
+  var btn = document.getElementById("pairBtn");
+  err.classList.add("hidden");
+  if (!base || !code){
+    err.textContent = "اكتب عنوان الكمبيوتر وكود الربط الأول.";
+    err.classList.remove("hidden"); return;
+  }
+  btn.disabled = true; btn.textContent = "بربط…";
+  api("/api/pair", {method: "POST", base: base, token: "",
+                    body: {code: code, device_name: "موبايل حسين"}})
+    .then(function(res){
+      if (res.status === 200 && res.json.device_token){
+        saveConn({base: base, token: res.json.device_token, device_id: res.json.device_id});
+        showPairedUI(true);
+        setBanner("اتربط الموبايل بـEVE على الكمبيوتر ✓", "ok");
+        addBubble("اتربطنا يا حسين. أنا EVE من الكمبيوتر، والموبايل بقى واجهة ليا. اكتبلي وأنا أرد من العقل المركزي.", false);
+        return loadHistory().then(syncQueue);
+      }
+      err.textContent = res.json.message || "الربط ما تمش. اتأكد من الكود واطلب كود جديد من الكمبيوتر.";
+      err.classList.remove("hidden");
+    })
+    .catch(function(){
+      err.textContent = "مش قادرة أوصل للكمبيوتر على العنوان ده. اتأكد إن EVE شغالة عليه، وإن الموبايل والكمبيوتر على نفس الواي فاي، وإن العنوان مكتوب صح.";
+      err.classList.remove("hidden");
+    })
+    .then(function(){ btn.disabled = false; btn.textContent = "اربط الموبايل"; });
+}
+document.getElementById("pairBtn").addEventListener("click", pair);
+document.getElementById("sendBtn").addEventListener("click", function(){
+  var input = document.getElementById("in");
+  sendMessage(input.value); input.value = "";
+});
+document.getElementById("in").addEventListener("keydown", function(e){
+  if (e.key === "Enter"){ sendMessage(e.target.value); e.target.value = ""; }
+});
+Array.prototype.forEach.call(document.querySelectorAll("#quick button"), function(b){
+  b.addEventListener("click", function(){ sendMessage(b.getAttribute("data-msg")); });
+});
+document.getElementById("syncBtn").addEventListener("click", syncQueue);
+document.getElementById("unpairBtn").addEventListener("click", function(){
+  saveConn(null);
+  chatEl.textContent = "";
+  rendered = {}; pendingBubbles = {};
+  showPairedUI(false);
+  renderQueued();
+  setBanner("فكيت الربط من الموبايل. الرسايل المستنية لسه محفوظة وهتتزامن بعد ما تربط من جديد. عشان تلغي صلاحية الموبايل نهائيًا، الغي الجهاز من EVE على الكمبيوتر.", "");
+});
+window.addEventListener("online", function(){ loadHistory().then(syncQueue); });
+setInterval(function(){ if (loadQueue().length) syncQueue(); }, 20000);
+(function boot(){
+  var conn = loadConn();
+  showPairedUI(!!conn);
+  renderQueued();
+  if (!conn){
+    setBanner("الموبايل مش مربوط بـEVE على الكمبيوتر لسه. اربطه بالكود اللي هيظهر على الكمبيوتر — لحد ما تربط، مفيش ردود من الموبايل نفسه.", "");
+    return;
+  }
+  document.getElementById("server").value = conn.base.replace(/^https?:\/\//, "");
+  loadHistory().then(syncQueue);
+})();
 </script></body></html>

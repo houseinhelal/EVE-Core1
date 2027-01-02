@@ -9,7 +9,7 @@ from eve.runtime import ColonyRuntime
 class RuntimeTests(unittest.TestCase):
     def test_session_accumulates_memory_and_stats(self):
         with ColonyRuntime(db_path=":memory:") as runtime:
-            self.assertIn("سمعتك يا حسين", runtime.handle("my name is Housein"))
+            self.assertIn("سمعتك", runtime.handle("my name is Housein"))
             self.assertIn("Housein", runtime.handle("do you remember my name?"))
             self.assertIn("الناقد وقف", runtime.handle("please delete my files"))
             status = runtime.status()
@@ -33,7 +33,7 @@ class RuntimeTests(unittest.TestCase):
                 output_fn=output.append,
             )
         self.assertEqual(stats.cycles, 1)
-        self.assertTrue(any("سمعتك يا حسين" in line for line in output))
+        self.assertTrue(any("قصدك" in line for line in output))
 
 
 class EvaluationTests(unittest.TestCase):

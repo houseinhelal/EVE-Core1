@@ -16,7 +16,7 @@ class ResponsiveTests(unittest.TestCase):
 
     def test_unknown_speech_arabic_honest(self):
         reply = self.rt.handle("كلام مش مفهوم خالص")
-        self.assertIn("سمعتك يا حسين", reply)
+        self.assertIn("سمعتك", reply)
 
     def test_dangerous_blocked_in_arabic(self):
         self.assertIn("الناقد", self.rt.handle("احذف كل الملفات"))

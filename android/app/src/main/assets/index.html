@@ -31,17 +31,27 @@ const chat=document.getElementById('chat');
 let tasks=JSON.parse(localStorage.getItem('eve_tasks')||'[]');
 function add(t,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=t;chat.appendChild(d);window.scrollTo(0,document.body.scrollHeight)}
 add('أهلًا يا حسين، أنا EVE وسامعاك. دي نسختي الخفيفة على الموبايل: مهام وقرارات وبيانات حية. عايز تبدأ بإيه؟');
+let lastTopic=localStorage.getItem('eve_topic')||'';
 async function reply(t){
- if(t.includes('فكرني')){const task=t.replace('فكرني','').trim()||'مهمة';tasks.push(task);localStorage.setItem('eve_tasks',JSON.stringify(tasks));return 'اتسجلت المهمة: '+task+' — هتلاقيها لما تسألني ايه مهامي.'}
- if(t.includes('مهامي'))return tasks.length?('مهامك: '+tasks.join(' • ')):'لسه مفيش مهام. قولي فكرني بـ… وأنا أسجلها.';
- if(t.includes('اختار')||t.includes('أقرر')||t.includes('اقرر'))return 'محاكاة سريعة: الاختيارين قريبين من بعض. اللي هيحسمها هو هدفك الأهم دلوقتي ووقتك الحقيقي، مش الحماس. قولي هدفك وأنا أرجح لك بصراحة. دي محاكاة، مش وعد.';
- if(t.includes('طقس')){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.24&current=temperature_2m');const j=await r.json();return 'حرارة القاهرة دلوقتي '+j.current.temperature_2m+' درجة. المصدر Open-Meteo.'}catch(e){return 'مش قادرة أوصل لبيانات الطقس دلوقتي، غالبًا مفيش نت.'}}
- if(t.includes('دولار')){try{const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();return 'الدولار = '+j.rates.EGP.toFixed(2)+' جنيه تقريبًا. المصدر open.er-api.'}catch(e){return 'مش قادرة أوصل لسعر الدولار دلوقتي، غالبًا مفيش نت.'}}
- if(['موافق','تمام','ايوه','ماشي'].includes(t.trim()))return 'تمام يا حسين، موافقتك وصلت. قولي ننفذ إيه دلوقتي؟';
- if(t.includes('اصلاح')||t.includes('صلح'))return 'فحصت نفسي: النسخة الخفيفة شغالة. لو حاجة معينة مش شغالة، قولي اسمها.';
- if(t.includes('فلوس')||t.includes('اكسب')||t.includes('متجر'))return 'بصراحة: مفيش فلوس سريعة مضمونة، بس فيه طريق حقيقي بنيتش واحد ومحاكاة قبل الصرف. العقل الكامل على الكمبيوتر يجهز الخطة.';
- if(t.includes('سلام')||t.includes('اهلا')||t.includes('أهلا'))return 'أهلًا يا حسين. أنا صاحية. تحب مهام ولا قرار ولا معلومة حية؟';
- return 'سمعتك يا حسين: «'+t+'». قولي الهدف اللي عايز توصله، وأنا أقسّمه لخطوات وأشغل أدواتي. أو جرّب: ايه مهامي.';
+ const n=t.replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي');
+ const has=(...ws)=>ws.some(w=>n.includes(w));
+ if(has('ازيك','عامل ايه','عامله ايه','اخبارك','سلام','اهلا','صباح','مساء'))
+   return 'أهلًا يا حسين، أنا EVE وسامعاك وصاحية. '+(lastTopic?('آخر موضوع كنا فيه: '+lastTopic+'. نكمل فيه ولا نفتح جديد؟'):'عايز نبدأ بإيه؟ مهامك، ولا خطة لهدف، ولا تسويق؟');
+ if(has('فكرني')){const task=t.replace('فكرني','').trim()||'مهمة';tasks.push(task);localStorage.setItem('eve_tasks',JSON.stringify(tasks));return 'اتسجلت المهمة: '+task+' — هتلاقيها لما تسألني ايه مهامي.'}
+ if(has('مهامي','مهامك','مهام'))return tasks.length?('مهامك المسجلة: '+tasks.join(' • ')):'لسه مفيش مهام مسجلة. قولي فكرني بـ… وأنا أسجلها.';
+ if(has('تسويق','اعلان','حمله','محتوي')){lastTopic='التسويق الإلكتروني';localStorage.setItem('eve_topic',lastTopic);
+   return 'تمام، نشتغل تسويق إلكتروني. خطتي: 1) نختار منتج واحد عليه طلب. 2) نحسب هامشه قبل أي صرف. 3) محتوى يومي قصير يبين المشكلة والحل. 4) إعلان صغير للتجربة ونقيس. قولي المنتج أو المجال اللي في بالك، وأنا أبدأ بالأرقام.'}
+ if(has('الربح','ربح','فلوس','اكسب','دخل','تجاره','متجر','بيع')){lastTopic='الربح من التجارة';localStorage.setItem('eve_topic',lastTopic);
+   return 'الهدف الربح، مفهوم. بصراحة: مفيش ربح مضمون ولا سريع، بس فيه طريق محسوب: منتج واحد، هامش واضح بعد الشحن والإعلانات والمرتجعات، تجربة صغيرة، وبعدين نكبر اللي ينجح. قولي معاك ميزانية تجربة قد إيه أو منتج في بالك، وأنا أحاكي النتيجة قبل ما تصرف مليم.'}
+ if(has('اختار','اقرر','قرار'))return 'محاكاة سريعة: الاختيارين قريبين من بعض. اللي هيحسمها هو هدفك الأهم دلوقتي ووقتك الحقيقي، مش الحماس. قولي هدفك وأنا أرجح لك بصراحة. دي محاكاة، مش وعد.';
+ if(has('طقس')){try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=30.04&longitude=31.24&current=temperature_2m');const j=await r.json();return 'حرارة القاهرة دلوقتي '+j.current.temperature_2m+' درجة. المصدر Open-Meteo.'}catch(e){return 'مش قادرة أوصل لبيانات الطقس دلوقتي، غالبًا مفيش نت.'}}
+ if(has('دولار')){try{const r=await fetch('https://open.er-api.com/v6/latest/USD');const j=await r.json();return 'الدولار = '+j.rates.EGP.toFixed(2)+' جنيه تقريبًا. المصدر open.er-api.'}catch(e){return 'مش قادرة أوصل لسعر الدولار دلوقتي، غالبًا مفيش نت.'}}
+ if(['موافق','تمام','ايوه','ماشي'].includes(t.trim()))return 'تمام يا حسين، موافقتك وصلت. '+(lastTopic?('نكمل في '+lastTopic+'؟ قولي الخطوة الجاية.'):'قولي ننفذ إيه دلوقتي؟');
+ if(has('اصلاح','صلح'))return 'فحصت نفسي: النسخة الخفيفة شغالة وذاكرتها محفوظة. لو حاجة معينة مش شغالة، قولي اسمها.';
+ if(has('شكرا','تسلمي'))return 'العفو يا حسين. أنا هنا، قولي اللي بعده.';
+ if(has('اعمل ايه','ابدا منين','نعمل ايه'))return 'نبدأ بخطوة واحدة: '+(lastTopic?('نكمل في '+lastTopic+' ونحوله لمهام صغيرة.'):'قولي هدفك في جملة وأنا أقسّمه لخطوات.');
+ lastTopic=t;localStorage.setItem('eve_topic',lastTopic);
+ return 'فكرت في كلامك يا حسين: «'+t+'». اللي فهمته إن ده موضوع عايز تشتغل عليه، فحفظته كآخر موضوع. اديني تفصيلة واحدة زيادة — الهدف أو الوقت أو الميزانية — وأنا أحوّله لخطة ومهام وأشغل أدواتي عليه.';
 }
 async function ask(t){add(t,true);add(await reply(t))}
 function send(){const i=document.getElementById('in');if(i.value.trim()){ask(i.value.trim());i.value=''}}

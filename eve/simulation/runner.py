@@ -88,6 +88,12 @@ class Simulation:
             zooid.attach()
 
     def run(self, max_steps: int = 100) -> SimulationMetrics:
+        if max_steps < 0:
+            raise ValueError("max_steps must be >= 0")
+        # Counters describe THIS run; a second run() used to report
+        # the first run's totals added on top.
+        for key in self._counters:
+            self._counters[key] = 0
         metrics = SimulationMetrics(
             seed=self.seed,
             initial_curiosity=self.internal.curiosity,

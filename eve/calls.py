@@ -30,7 +30,9 @@ def speak(text: str) -> dict:
             return {"spoken": True, "engine": "Windows SAPI"}
         for engine in ("espeak", "spd-say", "say"):
             if shutil.which(engine):
-                subprocess.run([engine, text], timeout=30, check=False)
+                subprocess.run([engine, text if not text.startswith("-")
+                                else " " + text],
+                           timeout=30, check=False)
                 return {"spoken": True, "engine": engine}
     except Exception as error:
         return {"spoken": False, "reason": str(error)}

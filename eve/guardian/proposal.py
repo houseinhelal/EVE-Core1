@@ -63,7 +63,21 @@ _HYGIENE_MARKERS = ("no H1 title", "trailing whitespace", "no final newline")
 
 
 def _is_doc_path(path: str) -> bool:
-    return path in ALLOWED_FILES or path.startswith(ALLOWED_PREFIXES)
+    # "docs/../eve/x.py" starts with docs/ but resolves outside it;
+    # a proposal must never carry such a path to a publishing step.
+    import posixpath
+
+    if not isinstance(path, str) or not path or "\\" in path:
+        return False
+    if path.startswith("/") or ":" in path.split("/", 1)[0]:
+        return False
+    normalized = posixpath.normpath(path)
+    if normalized != path:
+        return False
+    return normalized in ALLOWED_FILES or (
+        normalized.startswith(ALLOWED_PREFIXES)
+        and len(normalized) > len("docs/")
+    )
 
 
 def fix_doc_hygiene(path: str, text: str) -> str:
@@ -102,7 +116,7 @@ def build_proposal(
                 finding.path, source.read_text(encoding="utf-8")
             )
             fixed = fix_doc_hygiene(finding.path, current)
-            if fixed != source.read_text(encoding="utf-8"):
+            if fixed != current:
                 changes[finding.path] = fixed
                 addressed.append(finding)
     if not changes:

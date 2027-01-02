@@ -8,6 +8,7 @@ rest). Anyone can verify the effect from the event log.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 
@@ -21,12 +22,28 @@ class InternalState:
     curiosity: float = 0.5  # 0..1; drives exploration
     uncertainty: float = 1.0  # 0..1; falls as the world is mapped
 
+    def __post_init__(self) -> None:
+        # Out-of-range or NaN state silently poisoned every later
+        # decision (NaN energy made `alive` False yet explore_weight
+        # NaN). Clamp finite values, reject non-finite ones.
+        for name, low, high in (
+            ("energy", 0.0, 100.0),
+            ("curiosity", 0.0, 1.0),
+            ("uncertainty", 0.0, 1.0),
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, (int, float)) or not math.isfinite(value):
+                raise ValueError(f"{name} must be a finite number")
+            setattr(self, name, _clamp(float(value), low, high))
+
     def after_step(
         self,
         energy_delta: float,
         collected: int = 0,
         visited_new_cell: bool = False,
     ) -> None:
+        if not math.isfinite(energy_delta):
+            raise ValueError("energy_delta must be finite")
         self.energy = _clamp(self.energy + energy_delta, 0.0, 100.0)
         # Mapping the world reduces uncertainty; revisiting helps less.
         self.uncertainty = _clamp(

@@ -44,8 +44,21 @@ _PROFILE_PATTERNS = (
 TAUGHT: dict[str, str] = {}
 
 
+KNOWN_KINDS = frozenset(
+    {"task", "tasks", "habit", "habits", "learn", "summary",
+     "profile", "decision", "recall"}
+)
+
+
 def teach(phrase: str, kind: str) -> None:
-    TAUGHT[phrase.strip()] = kind
+    phrase = str(phrase).strip()
+    if not phrase:
+        raise ValueError("taught phrase must be non-empty")
+    if kind not in KNOWN_KINDS:
+        raise ValueError(f"unknown intent kind: {kind!r}")
+    if len(TAUGHT) >= 500 and phrase not in TAUGHT:
+        raise ValueError("taught-phrase table is full (500)")
+    TAUGHT[phrase] = kind
 
 
 _EXTRA_MARKERS = {

@@ -70,6 +70,10 @@ def _average(results: list[AgentResult]) -> dict:
 def evaluate(seeds: range | list[int] = range(20), max_steps: int = 200) -> dict:
     """Colony vs baseline over many seeds. Same seeds, same budget."""
     seeds = list(seeds)
+    if not seeds:
+        raise ValueError("evaluation needs at least one seed")
+    if max_steps < 0:
+        raise ValueError("max_steps must be >= 0")
     colony = _average([run_colony(seed, max_steps) for seed in seeds])
     baseline = _average([run_baseline(seed, max_steps) for seed in seeds])
     return {

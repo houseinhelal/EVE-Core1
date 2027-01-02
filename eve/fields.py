@@ -43,6 +43,14 @@ def password_strength(password: str) -> dict:
         "password", "123456", "12345678", "qwerty", "admin",
         "letmein", "iloveyou", "111111", "abc123",
     }
+    # pool**length wildly overstates repeated/sequential passwords:
+    # "aaaaaaaaaaaaaa" scored 65.8 bits ("medium"). Cap those.
+    if length > 1 and len(set(password)) == 1:
+        entropy = math.log2(pool) if pool else 0.0
+    elif length >= 4 and all(
+        ord(b) - ord(a) == 1 for a, b in zip(password, password[1:])
+    ):
+        entropy = min(entropy, 20.0)
     if common or entropy < 28:
         level, advice = "ضعيفة جدًا", "غيّرها فورًا، دي تتكسر في ثواني."
     elif entropy < 50:
@@ -62,12 +70,29 @@ _BRANDS = ("google", "facebook", "microsoft", "apple", "amazon",
 
 def analyze_url(url: str) -> dict:
     """Flag phishing signs in a link, with reasons in plain Arabic."""
-    candidate = url if "://" in url else f"https://{url}"
+    text = str(url).strip()
+    if not text:
+        return {"host": "", "reasons": ["الرابط فاضي أصلًا"],
+                "verdict": "خطر: ما تفتحوش وما تدخلش أي بيانات."}
+    # Dangerous schemes must be named, not disguised: prefixing
+    # "javascript:alert(1)" with https:// made it look like a host
+    # named "javascript" with no warning signs at all.
+    scheme = text.split(":", 1)[0].lower() if ":" in text else ""
+    if scheme and scheme not in ("http", "https") and "://" not in text:
+        return {"host": "",
+                "reasons": [f"نوع رابط '{scheme}:' مش رابط موقع، "
+                            "ده ممكن ينفذ كود"],
+                "verdict": "خطر: ما تفتحوش وما تدخلش أي بيانات."}
+    candidate = text if "://" in text else f"https://{text}"
     parsed = urlparse(candidate)
     host = (parsed.hostname or "").lower()
     reasons: list[str] = []
+    if not host:
+        reasons.append("مفيش اسم موقع واضح في الرابط")
     if parsed.scheme != "https":
         reasons.append("مش https، يعني الاتصال مش مشفر")
+    if "xn--" in host:
+        reasons.append("اسم موقع مرمّز (punycode)، ممكن يكون تقليد بصري")
     if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", host):
         reasons.append("العنوان أرقام IP مش اسم موقع، علامة خطر معروفة")
     if "@" in candidate.split("://", 1)[-1].split("/", 1)[0]:
@@ -81,11 +106,24 @@ def analyze_url(url: str) -> dict:
                  .replace("3", "e").replace("5", "s"))
     if lookalike != host and any(brand in lookalike for brand in _BRANDS):
         reasons.append("أرقام بدل حروف في اسم علامة مشهورة، تقليد تصيد كلاسيكي")
-    for brand in _BRANDS:
-        if brand in host and not host.endswith(f"{brand}.com"):
-            reasons.append(f"بيقلد اسم {brand} بس مش موقعه الرسمي")
-            break
-    if "-" in host and any(brand in host for brand in _BRANDS):
+    # Brand impersonation: the brand as a whole label, or glued with
+    # a hyphen/digit (paypal-secure, google-login). A plain substring
+    # check flagged legitimate sites like bankofamerica.com ("bank").
+    labels = host.split(".")
+    legit = any(host == f"{brand}.com" or host.endswith(f".{brand}.com")
+                for brand in _BRANDS)
+    if not legit:
+        for brand in _BRANDS:
+            if any(
+                label == brand
+                or label.startswith(f"{brand}-")
+                or label.endswith(f"-{brand}")
+                or (brand in label and any(ch.isdigit() for ch in label))
+                for label in labels
+            ):
+                reasons.append(f"بيقلد اسم {brand} بس مش موقعه الرسمي")
+                break
+    if "-" in host and any(brand in host for brand in _BRANDS) and not legit:
         reasons.append("شرطات مع اسم علامة مشهورة، تقليد كلاسيكي")
     verdict = (
         "خطر: ما تفتحوش وما تدخلش أي بيانات."
@@ -102,9 +140,17 @@ def file_fingerprint(path: str) -> dict:
     target = Path(path)
     if not target.is_file():
         return {"error": f"الملف مش موجود: {path}"}
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    return {"path": str(target), "size_bytes": target.stat().st_size,
-            "sha256": digest}
+    hasher = hashlib.sha256()
+    size = 0
+    try:
+        with target.open("rb") as handle:  # streamed: big files, small RAM
+            for chunk in iter(lambda: handle.read(65536), b""):
+                hasher.update(chunk)
+                size += len(chunk)
+    except OSError as error:
+        return {"error": f"ما قدرتش أقرأ الملف: {error}"}
+    return {"path": str(target), "size_bytes": size,
+            "sha256": hasher.hexdigest()}
 
 
 def protection_audit() -> list[str]:
@@ -142,9 +188,13 @@ def physics(name: str, **values: float) -> dict:
         return {"error": f"معادلة مش معروفة: {name}",
                 "known": sorted(formulas)}
     compute, formula, unit = formulas[name]
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+           or not math.isfinite(v) for v in values.values()):
+        return {"error": "بيانات ناقصة أو غلط: أرقام حقيقية بس",
+                "formula": formula}
     try:
         result = compute(values)
-    except (KeyError, ZeroDivisionError) as error:
+    except (KeyError, ZeroDivisionError, OverflowError, ValueError) as error:
         return {"error": f"بيانات ناقصة أو غلط: {error}", "formula": formula}
     return {"result": round(result, 6), "unit": unit, "formula": formula}
 
@@ -174,9 +224,13 @@ def engineering(name: str, **values: float) -> dict:
         return {"error": f"حساب مش معروف: {name}",
                 "known": sorted(formulas)}
     compute, formula, unit = formulas[name]
+    if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+           or not math.isfinite(v) for v in values.values()):
+        return {"error": "بيانات ناقصة أو غلط: أرقام حقيقية بس",
+                "formula": formula}
     try:
         result = compute(values)
-    except (KeyError, ZeroDivisionError) as error:
+    except (KeyError, ZeroDivisionError, OverflowError, ValueError) as error:
         return {"error": f"بيانات ناقصة أو غلط: {error}", "formula": formula}
     return {"result": round(result, 6), "unit": unit, "formula": formula}
 
@@ -202,6 +256,8 @@ def projectile_range(speed: float, angle_degrees: float) -> dict:
     """Physics: how far a projectile flies."""
     import math as _math
 
+    if not (_math.isfinite(speed) and _math.isfinite(angle_degrees)):
+        return {"error": "بيانات ناقصة أو غلط: أرقام حقيقية بس"}
     radians = _math.radians(angle_degrees)
     distance = speed ** 2 * _math.sin(2 * radians) / 9.81
     return {"result": round(distance, 2), "unit": "meter",
@@ -210,6 +266,8 @@ def projectile_range(speed: float, angle_degrees: float) -> dict:
 
 def concrete_volume(length: float, width: float, depth: float) -> dict:
     """Engineering: concrete needed for a slab, with waste margin."""
+    if any(not math.isfinite(v) or v < 0 for v in (length, width, depth)):
+        return {"error": "الأبعاد لازم تبقى أرقام موجبة."}
     volume = length * width * depth
     return {"volume_m3": round(volume, 3),
             "with_waste_m3": round(volume * 1.1, 3),

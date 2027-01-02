@@ -44,6 +44,16 @@ class GridWorld:
     ) -> None:
         if width < 2 or height < 2:
             raise ValueError("grid must be at least 2x2")
+        if width * height > 1_000_000:
+            raise ValueError("grid too large for a local simulation")
+        if not (0 <= start[0] < width and 0 <= start[1] < height):
+            raise ValueError(f"start {start} is outside the grid")
+        # Negative counts sliced from the end: resource_count=-1
+        # silently filled almost every cell with resources.
+        if resource_count < 0 or hazard_count < 0:
+            raise ValueError("resource/hazard counts must be >= 0")
+        if resource_count + hazard_count > width * height - 1:
+            raise ValueError("more resources+hazards than free cells")
         self.width = width
         self.height = height
         self.position = start

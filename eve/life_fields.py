@@ -7,10 +7,13 @@ matters and points to the professional.
 
 from __future__ import annotations
 
+import math
+
 
 def bmi(weight_kg: float, height_m: float) -> dict:
-    if height_m <= 0:
-        return {"error": "الطول لازم يبقى أكبر من صفر."}
+    if not (math.isfinite(weight_kg) and math.isfinite(height_m)) \
+            or height_m <= 0 or weight_kg <= 0:
+        return {"error": "الوزن والطول لازم يبقوا أرقام موجبة."}
     value = weight_kg / height_m ** 2
     category = ("نقص وزن" if value < 18.5 else "طبيعي" if value < 25
                 else "زيادة وزن" if value < 30 else "سمنة")
@@ -19,6 +22,8 @@ def bmi(weight_kg: float, height_m: float) -> dict:
 
 
 def daily_water(weight_kg: float) -> dict:
+    if not math.isfinite(weight_kg) or weight_kg <= 0:
+        return {"error": "الوزن لازم يبقى رقم موجب."}
     liters = weight_kg * 0.033
     return {"liters": round(liters, 2),
             "note": "تقدير عام، احتياجك الفعلي حسب نشاطك والجو."}
@@ -38,8 +43,9 @@ def contract_checklist() -> list[str]:
 
 
 def study_plan(subject: str, days: int, hours_per_day: float) -> dict:
-    if days <= 0:
-        return {"error": "عدد الأيام لازم يبقى أكبر من صفر."}
+    if days <= 0 or days > 3650 or not math.isfinite(hours_per_day) \
+            or hours_per_day <= 0 or hours_per_day > 24:
+        return {"error": "عدد الأيام أو ساعات اليوم غلط."}
     phases = [
         ("فهم الأساسيات", 0.4), ("تطبيق وتمارين", 0.35),
         ("مراجعة واختبارات", 0.25),

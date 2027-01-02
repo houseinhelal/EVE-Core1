@@ -33,9 +33,21 @@ def scan_file(path: str) -> dict:
     target = Path(path)
     if not target.is_file():
         return {"error": f"الملف مش موجود: {path}"}
-    data = target.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    text = data[:2_000_000].decode("utf-8", errors="ignore")
+    # Stream the hash: a multi-GB file must not fill the owner's RAM.
+    hasher = hashlib.sha256()
+    size = 0
+    head = b""
+    try:
+        with target.open("rb") as handle:
+            while chunk := handle.read(1_048_576):
+                if not head:
+                    head = chunk[:2_000_000]
+                hasher.update(chunk)
+                size += len(chunk)
+    except OSError as error:
+        return {"error": f"ما قدرتش أقرأ الملف: {error}"}
+    digest = hasher.hexdigest()
+    text = head.decode("utf-8", errors="ignore")
     hits = [reason for pattern, reason in _PATTERNS
             if re.search(pattern, text, re.IGNORECASE)]
     risk = "عالي" if len(hits) >= 2 else "متوسط" if hits else "منخفض"
@@ -47,7 +59,7 @@ def scan_file(path: str) -> dict:
         notes.append("امتداد مزدوج، حيلة تنكر معروفة")
     return {
         "path": str(target), "sha256": digest,
-        "size_bytes": len(data), "risk": risk,
+        "size_bytes": size, "risk": risk,
         "suspicious_signs": hits, "notes": notes,
         "verdict": (
             "خطر: ما تشغلوش، واعزله بعد موافقتك."
@@ -64,15 +76,18 @@ def scan_folder(root: str, limit: int = 500) -> dict:
     if not base.exists():
         return {"error": f"المجلد مش موجود: {root}"}
     results = []
+    scanned = 0
     for path in sorted(base.rglob("*")):
-        if len(results) >= limit:
+        if scanned >= max(0, limit):
             break
-        if path.is_file():
+        # Never follow symlinks out of the folder being scanned.
+        if path.is_file() and not path.is_symlink():
+            scanned += 1
             report = scan_file(str(path))
             if report.get("risk") in ("عالي", "متوسط"):
                 results.append(report)
     return {
-        "folder": str(base), "suspicious": results,
+        "folder": str(base), "suspicious": results, "scanned": scanned,
         "verdict": (
             f"{len(results)} ملف مشبوه محتاج قرارك."
             if results else "المجلد نظيف من العلامات المعروفة."

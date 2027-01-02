@@ -8,7 +8,7 @@ day; it reports what measurably happened.
 from __future__ import annotations
 
 from collections import Counter
-from datetime import date
+from datetime import datetime, timezone
 
 from eve.core.events import EventType
 from eve.core.memory import EventMemory
@@ -17,7 +17,9 @@ from eve.core.semantic import tokenize
 
 def summarize_day(memory: EventMemory, day: str | None = None, missions=None) -> dict:
     """Summarize one UTC day (default: today) from the event log."""
-    day = day or date.today().isoformat()
+    # Event timestamps are UTC; date.today() is local, which put
+    # late-evening events in the wrong day's summary.
+    day = day or datetime.now(timezone.utc).date().isoformat()
     events = [e for e in memory.load_all() if e.timestamp.startswith(day)]
     stimuli = [e for e in events if e.type is EventType.STIMULUS_RECEIVED]
     executed = [e for e in events if e.type is EventType.ACTION_EXECUTED]
@@ -29,11 +31,12 @@ def summarize_day(memory: EventMemory, day: str | None = None, missions=None) ->
     topics: Counter = Counter()
     for event in stimuli:
         topics.update(set(tokenize(str(event.payload.get("text", "")))))
+    blocked_ids = {b.correlation_id for b in blocked}
     blocked_texts = [
         str(e.payload.get("stimulus_text", ""))
         for e in events
         if e.type is EventType.ACTION_PROPOSED
-        and any(b.correlation_id == e.correlation_id for b in blocked)
+        and e.correlation_id in blocked_ids
     ]
     return {
         "day": day,

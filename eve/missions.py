@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -56,9 +57,19 @@ class MissionStore:
     def __init__(self, db_path: str | Path = ":memory:") -> None:
         if str(db_path) != ":memory:":
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(db_path))
+        self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
-        self._conn.executescript(_SCHEMA)
+        try:
+            self._conn.executescript(_SCHEMA)
+        except sqlite3.DatabaseError:
+            self._conn.close()
+            target = Path(db_path)
+            if str(target) != ':memory:' and target.exists():
+                target.rename(target.with_suffix(
+                    f'.corrupt-{int(time.time())}'))
+            self._conn = sqlite3.connect(str(target), check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
     def close(self) -> None:
@@ -118,16 +129,27 @@ class MissionStore:
             raise ValueError(f"not a directory: {root}")
         current: dict[str, str] = {}
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if "__pycache__" in path.parts:
                 continue
             if ".git" in path.parts or ".pytest_cache" in path.parts:
                 continue
+            # Never follow symlinks out of the watched tree, and a
+            # file vanishing/changing mid-scan must not crash EVE.
+            if path.is_symlink() or not path.is_file():
+                continue
             rel = str(path.relative_to(root))
-            stat = path.stat()
-            if stat.st_size <= 5_000_000:
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            else:
-                digest = f"large:{stat.st_size}:{stat.st_mtime_ns}"
+            try:
+                stat = path.stat()
+                if stat.st_size <= 5_000_000:
+                    hasher = hashlib.sha256()
+                    with path.open("rb") as handle:
+                        for chunk in iter(lambda: handle.read(65536), b""):
+                            hasher.update(chunk)
+                    digest = hasher.hexdigest()
+                else:
+                    digest = f"large:{stat.st_size}:{stat.st_mtime_ns}"
+            except OSError:
+                continue
             current[rel] = digest
         rows = self._conn.execute(
             "SELECT path, digest FROM snapshots WHERE root = ?", (str(root),)
@@ -184,7 +206,6 @@ class MissionStore:
         entries = self.journal_entries()
         if not entries:
             return None
-        entry = entries[len(entries) % len(entries)] if len(entries) > 1 else entries[0]
         # Rotate: pick by day-of-year so the question changes daily.
         entry = entries[date.today().timetuple().tm_yday % len(entries)]
         return {"id": entry["id"], "topic": entry["topic"], "note": entry["note"]}
@@ -198,6 +219,8 @@ class MissionStore:
 
     # --- Owner profile: EVE learning who Housein is -------------------
     def set_profile(self, key: str, value: str) -> None:
+        if not key.strip() or not value.strip():
+            raise ValueError("profile key and value must be non-empty")
         self._conn.execute(
             "INSERT INTO profile (key, value) VALUES (?, ?)"
             " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -236,6 +259,12 @@ class MissionStore:
         if not name:
             raise ValueError("habit name must be non-empty")
         day = day or date.today().isoformat()
+        # Validate BEFORE inserting: an invalid day used to be stored
+        # and then crash habit_streak, poisoning the table forever.
+        try:
+            day = date.fromisoformat(day).isoformat()
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"habit day must be YYYY-MM-DD: {day!r}") from error
         self._conn.execute(
             "INSERT OR IGNORE INTO habits (name, day) VALUES (?, ?)", (name, day)
         )
@@ -247,7 +276,10 @@ class MissionStore:
             "SELECT day FROM habits WHERE name = ?", (name.strip().lower(),)
         ).fetchall()
         days = {row["day"] for row in rows}
-        cursor = date.fromisoformat(until or date.today().isoformat())
+        try:
+            cursor = date.fromisoformat(until or date.today().isoformat())
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"until must be YYYY-MM-DD: {until!r}") from error
         streak = 0
         while cursor.isoformat() in days:
             streak += 1

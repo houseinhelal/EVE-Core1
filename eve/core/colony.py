@@ -8,6 +8,7 @@ any Zooid reacts to it, so the whole cycle is replayable.
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,7 +44,10 @@ class Colony:
         self.bus = NeuralBus()
         self.state = SharedState(goals=goals)
         self.memory = EventMemory(db_path)
-        self._log: list[Event] = []
+        # Bounded: every event is already persisted to SQLite, so the
+        # in-memory log is only a convenience window. Unbounded, an
+        # always-on colony leaked RAM for its whole lifetime.
+        self._log: deque[Event] = deque(maxlen=5000)
 
         # Persistence first: all-handlers run before Zooid handlers.
         self.bus.subscribe_all(self._record)
@@ -68,7 +72,7 @@ class Colony:
 
     def run_cycle(self, text: str) -> CycleResult:
         """Run one full governed cycle for a text stimulus."""
-        if not text or not text.strip():
+        if not isinstance(text, str) or not text.strip():
             raise ValueError("stimulus text must be non-empty")
         stimulus = Event(
             type=EventType.STIMULUS_RECEIVED,
